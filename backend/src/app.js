@@ -8,6 +8,8 @@ import apiRouter from './routes/index.js';
 import healthController from './controllers/healthController.js';
 import sitemapController from './controllers/sitemapController.js';
 import renderController from './controllers/renderController.js';
+import seoPageController from './controllers/seoPageController.js';
+import seoProbeController from './controllers/seoProbeController.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { requestIdMiddleware, noSqlSanitizerMiddleware } from './middleware/security.js';
 
@@ -98,17 +100,22 @@ app.get('/health', healthController.getHealth);
 // Dynamic XML Sitemap for search engines
 app.get('/sitemap.xml', sitemapController.getSitemap);
 
-// SEO Crawler Prerender Endpoint for blog articles
+// Legacy crawler compatibility endpoint for single blog article preview
 app.get('/render/blog/:slug', renderController.renderBlogPage);
 
-// Also serve SEO prerender on direct /blog/:slug if User-Agent is a search crawler or social bot
-app.get('/blog/:slug', (req, res, next) => {
-  const ua = req.headers['user-agent'] || '';
-  if (renderController.isCrawler(ua)) {
-    return renderController.renderBlogPage(req, res, next);
-  }
-  return next();
-});
+// Isolated Render status-passthrough & rewrite diagnostic probe (zero DB / zero PII / no-store)
+app.get('/seo-probe', seoProbeController.handleProbe);
+app.get('/seo-probe/*', seoProbeController.handleProbe);
+
+// Unified Request-Time React SSR Routes (Googlebot & Browser Parity)
+app.get('/blog', seoPageController.renderBlogList);
+app.get('/blog/:slug', seoPageController.renderBlogDetail);
+app.get('/providers', seoPageController.renderProvidersList);
+app.get('/providers/:slug', seoPageController.renderProviderDetail);
+app.get('/categories', seoPageController.renderCategoriesList);
+app.get('/categories/:slug', seoPageController.renderCategoryDetail);
+app.get('/services', seoPageController.renderServicesList);
+app.get('/services/:slug', seoPageController.renderServiceDetail);
 
 // Mount API v1 router
 app.use('/api/v1', apiRouter);

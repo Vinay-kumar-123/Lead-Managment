@@ -55,9 +55,22 @@ function normalizeMainCategories(rawList) {
 
 export const categoryService = {
   /**
+   * Primes synchronous category state from SSR payload without triggering listeners during render
+   */
+  primeCache(rawList) {
+    if (Array.isArray(rawList) && rawList.length > 0) {
+      cachedPublicCategories = normalizeMainCategories(rawList);
+    }
+    return cachedPublicCategories || seedCategories;
+  },
+
+  /**
    * Returns immediate synchronous categories (cached or seed)
    */
-  getCachedCategories() {
+  getCachedCategories(ssrCategories = null) {
+    if (Array.isArray(ssrCategories) && ssrCategories.length > 0) {
+      return normalizeMainCategories(ssrCategories);
+    }
     return cachedPublicCategories || seedCategories;
   },
 

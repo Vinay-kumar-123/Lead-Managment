@@ -8,6 +8,10 @@ import env from './src/config/env.js';
 import Blog from './src/models/Blog.js';
 import Provider from './src/models/Provider.js';
 import Category from './src/models/Category.js';
+import {
+  _setShellFetchImplForTest,
+  _resetShellCacheForTest,
+} from './src/services/seoShellService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -213,21 +217,50 @@ async function runTests() {
     Category.find = () => mockQueryChain(() => Promise.reject(new Error('Simulated DB timeout')));
 
     const fallbackRes = await makeRequest(baseUrl, '/sitemap.xml');
-    await assertTest('Sitemap handles DB query failure gracefully with 200 XML and fallback Dealsathi URLs', async () => {
-      if (fallbackRes.status !== 200) return `Expected 200, got ${fallbackRes.status}`;
-      if (!fallbackRes.data.includes('<loc>https://dealsathi.in/</loc>')) return 'Missing homepage fallback';
-      if (!fallbackRes.data.includes('<loc>https://dealsathi.in/categories/home-construction</loc>')) {
-        return 'Missing canonical category fallback';
+    await assertTest('Sitemap handles DB query failure safely with 503 and Cache-Control: no-store', async () => {
+      if (fallbackRes.status !== 503) return `Expected 503, got ${fallbackRes.status}`;
+      const cacheControl = String(fallbackRes.headers['cache-control'] || '').toLowerCase();
+      if (!cacheControl.includes('no-store')) {
+        return `Expected Cache-Control: no-store, got ${fallbackRes.headers['cache-control']}`;
       }
-      if (!fallbackRes.data.includes('<loc>https://dealsathi.in/blog/how-to-choose-interior-designer</loc>')) {
-        return 'Missing defaultBlogs fallback';
-      }
-      if (fallbackRes.data.toLowerCase().includes('konnevia')) return 'Legacy domain in fallback XML';
+      if (fallbackRes.data.toLowerCase().includes('konnevia')) return 'Legacy domain in fallback response';
       return true;
     });
 
     // ── 4. Crawler Blog Rendering (/render/blog/:slug & Googlebot) ────────
     setDbConnected(true);
+    Category._isMocked = true;
+    Category.find = () => mockQueryChain(mockCategories);
+    Blog.find = () => mockQueryChain(mockBlogs);
+    const spaFixtureHtml = fs.readFileSync(
+      path.resolve(__dirname, '..', 'frontend', 'dist', '_spa.html'),
+      'utf8'
+    );
+    _setShellFetchImplForTest(async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === '/_spa.html') {
+        return {
+          status: 200,
+          headers: { get: (k) => (k.toLowerCase() === 'etag' ? '"phase1-fixture"' : 'text/html') },
+          text: async () => spaFixtureHtml,
+        };
+      }
+      if (parsed.pathname.startsWith('/assets/')) {
+        return {
+          status: 200,
+          headers: {
+            get: (k) =>
+              k.toLowerCase() === 'content-type'
+                ? parsed.pathname.endsWith('.css')
+                  ? 'text/css'
+                  : 'application/javascript'
+                : '',
+          },
+          text: async () => '',
+        };
+      }
+      return { status: 404, headers: { get: () => '' }, text: async () => '' };
+    });
     Blog.findOne = () =>
       mockQueryChain({
         title: 'How to Choose the Right Home Interior Designer in India',
@@ -295,7 +328,7 @@ async function runTests() {
       return true;
     });
 
-    // ── 5. Frontend Public Files (robots.txt & fallback sitemap.xml) ──────
+    // ── 5. Frontend Public Files (robots.txt & dynamic sitemap proxy) ─────
     const robotsTxt = fs.readFileSync(path.resolve(__dirname, '..', 'frontend', 'public', 'robots.txt'), 'utf8');
     await assertTest('frontend/public/robots.txt declares Sitemap: https://dealsathi.in/sitemap.xml', async () => {
       if (!robotsTxt.includes('Sitemap: https://dealsathi.in/sitemap.xml')) return 'Missing Dealsathi sitemap directive';
@@ -303,12 +336,14 @@ async function runTests() {
       return true;
     });
 
-    const staticSitemap = fs.readFileSync(path.resolve(__dirname, '..', 'frontend', 'public', 'sitemap.xml'), 'utf8');
-    await assertTest('frontend/public/sitemap.xml fallback has only https://dealsathi.in URLs', async () => {
-      if (staticSitemap.toLowerCase().includes('konnevia')) return 'Legacy konnevia found in static sitemap fallback';
-      if (!staticSitemap.includes('<loc>https://dealsathi.in/</loc>')) return 'Missing root Dealsathi URL';
-      if (!staticSitemap.includes('<loc>https://dealsathi.in/categories/home-construction</loc>')) {
-        return 'Missing canonical category URL';
+    const redirectsTxt = fs.readFileSync(path.resolve(__dirname, '..', 'frontend', 'public', '_redirects'), 'utf8');
+    const staticSitemapPath = path.resolve(__dirname, '..', 'frontend', 'public', 'sitemap.xml');
+    await assertTest('frontend/public/_redirects proxies /sitemap.xml to backend without a overriding static sitemap.xml', async () => {
+      if (!redirectsTxt.includes('/sitemap.xml') || !redirectsTxt.includes('https://dealsathi-backend.onrender.com/sitemap.xml')) {
+        return 'Missing dynamic backend sitemap rewrite in frontend/public/_redirects';
+      }
+      if (fs.existsSync(staticSitemapPath)) {
+        return 'Unexpected static frontend/public/sitemap.xml would shadow dynamic Render sitemap rewrite';
       }
       return true;
     });
@@ -352,6 +387,8 @@ async function runTests() {
       return true;
     });
   } finally {
+    _resetShellCacheForTest();
+    delete Category._isMocked;
     if (origReadyStateDescriptor) {
       Object.defineProperty(mongoose.connection, 'readyState', origReadyStateDescriptor);
     }

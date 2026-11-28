@@ -47,6 +47,7 @@ export const PUBLIC_PROVIDER_ALLOWED_FIELDS = Object.freeze([
   'metaTitle',
   'metaDescription',
   'isDevSample',
+  'approvedServices',
 ]);
 
 export const PUBLIC_PROVIDER_SERVICE_ALLOWED_FIELDS = Object.freeze([
@@ -188,6 +189,10 @@ export function toPublicProviderDto(provider, options = {}) {
   for (const field of PUBLIC_PROVIDER_ALLOWED_FIELDS) {
     if (field === 'shopImage') {
       dto.shopImage = sanitizePublicShopImage(provider.shopImage);
+      continue;
+    }
+
+    if (field === 'approvedServices') {
       continue;
     }
 

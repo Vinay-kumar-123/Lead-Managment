@@ -1,11 +1,14 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Mail, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
-import { categories } from '../data/categories.js';
 import BrandLogo from '../components/common/BrandLogo.jsx';
+import { useCategories } from '../hooks/useCategories.js';
+import { useSsrData } from '../context/SsrDataContext.jsx';
 
 export default function Footer() {
-  const currentYear = new Date().getFullYear();
+  const ssr = useSsrData();
+  const { categories } = useCategories();
+  const currentYear = Number.isInteger(ssr?.year) ? ssr.year : new Date().getUTCFullYear();
 
   return (
     <footer className="bg-primary-900 text-white border-t border-primary-700/40">

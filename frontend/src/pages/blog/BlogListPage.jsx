@@ -1,49 +1,108 @@
-import React, { useState, useEffect } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams, useLocation, Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { usePageSsr, normalizeRouteKey } from '../../context/SsrDataContext.jsx';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import blogService from '../../services/blogService.js';
-import { buildBreadcrumbSchema } from '../../utils/seo.js';
+import { buildBreadcrumbSchema, buildCollectionPageSchema } from '../../utils/seo.js';
 import {
   BookOpen,
   Search,
   Clock,
-  Calendar,
   ArrowRight,
-  Filter,
   Sparkles,
   ChevronLeft,
   ChevronRight,
-  RotateCcw
+  RotateCcw,
 } from 'lucide-react';
 
 export default function BlogListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const currentRouteKey = normalizeRouteKey(location.pathname, location.search);
 
   const currentCategory = searchParams.get('category') || '';
   const currentSearch = searchParams.get('search') || '';
-  const currentPage = parseInt(searchParams.get('page'), 10) || 1;
+  const parsedPage = parseInt(searchParams.get('page'), 10);
+  const currentPage = Number.isNaN(parsedPage) || parsedPage < 1 ? 1 : parsedPage;
 
-  const [articles, setArticles] = useState([]);
-  const [categoriesList, setCategoriesList] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, limit: 9, total: 0, pages: 1 });
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { ssr, page: ssrPage, isMatched: ssrMatched } = usePageSsr(
+    'blog_list',
+    (data) => data.route === currentRouteKey
+  );
+  const hasNavigatedRef = useRef(false);
+
+  const [articles, setArticles] = useState(() => (ssrMatched ? ssrPage.blogs || [] : []));
+  const [categoriesList, setCategoriesList] = useState(() =>
+    ssrMatched ? ssrPage.categories || [] : []
+  );
+  const [pagination, setPagination] = useState(() =>
+    ssrMatched
+      ? ssrPage.pagination || { page: currentPage, limit: 9, total: 0, pages: 1 }
+      : { page: currentPage, limit: 9, total: 0, pages: 1 }
+  );
+  const [isLoading, setIsLoading] = useState(() => !ssrMatched);
+  const [isNotFound, setIsNotFound] = useState(() =>
+    Boolean(ssrMatched && ssrPage?.status === 'not_found')
+  );
+  const [error, setError] = useState(() => (ssrMatched ? ssrPage.error || null : null));
 
   const [searchInput, setSearchInput] = useState(currentSearch);
   const normalizeBrandText = (str) => (str ? String(str).replace(/\bKONNEVIA\b/gi, 'Dealsathi') : str);
 
+  const isFilteredArchive = Boolean(currentCategory || currentSearch);
+  const isCleanPaginated = !isFilteredArchive && currentPage > 1;
+  const canonicalUrl = isNotFound
+    ? null
+    : isCleanPaginated
+      ? `https://dealsathi.in/blog?page=${currentPage}`
+      : 'https://dealsathi.in/blog';
+
+  const robotsDirective = isNotFound
+    ? 'noindex, nofollow'
+    : isFilteredArchive || (!isLoading && articles.length === 0)
+      ? 'noindex, follow'
+      : null;
+
+  const pageTitle = isNotFound
+    ? 'Blog Page Not Found — Dealsathi'
+    : isCleanPaginated
+      ? `Marketplace Guides, Insights & Hiring Advice (Page ${currentPage}) — Dealsathi`
+      : 'Marketplace Guides, Insights & Hiring Advice — Dealsathi';
+
+  const pageDescription =
+    'Expert guides, line-item budgeting advice, and hiring checklists across Home & Construction, Events, Business, and Digital Services on Dealsathi.';
+
+  const collectionItems = articles.slice(0, 12).map((a) => ({
+    name: a.title,
+    url: `https://dealsathi.in/blog/${a.slug}`,
+  }));
+
   usePageMeta({
-    title: 'Marketplace Guides, Insights & Hiring Advice — Dealsathi',
-    description: 'Expert guides, line-item budgeting advice, and hiring checklists across Home & Construction, Events, Business, and Digital Services on Dealsathi.',
-    canonical: 'https://dealsathi.in/blog',
-    jsonLd: buildBreadcrumbSchema([{ name: 'Blog & Guides', path: '/blog' }]),
+    title: pageTitle,
+    description: pageDescription,
+    canonical: canonicalUrl,
+    robots: robotsDirective,
+    jsonLd: isNotFound
+      ? null
+      : [
+          buildBreadcrumbSchema([{ name: 'Blog & Guides', path: '/blog' }]),
+          buildCollectionPageSchema({
+            name: 'Dealsathi Marketplace Guides & Insights',
+            description: pageDescription,
+            url: canonicalUrl || 'https://dealsathi.in/blog',
+            items: collectionItems,
+          }),
+        ],
   });
 
-  // Fetch categories once on mount
+  // Fetch categories once on mount unless SSR already provided them
   useEffect(() => {
+    if (ssrMatched && Array.isArray(ssrPage?.categories) && ssrPage.categories.length > 0) {
+      return;
+    }
     blogService
       .getBlogCategories()
       .then((res) => {
@@ -52,13 +111,21 @@ export default function BlogListPage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [ssrMatched, ssrPage]);
 
-  // Fetch articles on searchParams change
+  // Fetch articles on searchParams change (skip initial mount when SSR matched)
   useEffect(() => {
+    setSearchInput(currentSearch);
+
+    if (!hasNavigatedRef.current && ssr?.route === currentRouteKey && ssrPage) {
+      return;
+    }
+    hasNavigatedRef.current = true;
+
+    let isMounted = true;
     setIsLoading(true);
     setError(null);
-    setSearchInput(currentSearch);
+    setIsNotFound(false);
 
     blogService
       .getBlogs({
@@ -68,21 +135,41 @@ export default function BlogListPage() {
         search: currentSearch,
       })
       .then((res) => {
+        if (!isMounted) return;
         if (res.success && res.data) {
-          setArticles(res.data.blogs || []);
-          setPagination(res.data.pagination || { page: 1, limit: 9, total: 0, pages: 1 });
+          const nextBlogs = res.data.blogs || [];
+          const nextPagination = res.data.pagination || { page: currentPage, limit: 9, total: 0, pages: 1 };
+          setArticles(nextBlogs);
+          setPagination(nextPagination);
+          if (currentPage > 1 && nextPagination.pages > 0 && currentPage > nextPagination.pages) {
+            setIsNotFound(true);
+          }
         } else {
           setError('Failed to load editorial articles.');
         }
       })
       .catch((err) => {
+        if (!isMounted) return;
         console.error('Blog listing error:', err);
         setError('Unable to reach the editorial service. Please try again shortly.');
       })
       .finally(() => {
-        setIsLoading(false);
+        if (isMounted) setIsLoading(false);
       });
-  }, [currentCategory, currentSearch, currentPage]);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentCategory, currentSearch, currentPage, currentRouteKey, ssr, ssrPage]);
+
+  const buildPageHref = (targetPage) => {
+    const params = new URLSearchParams();
+    if (currentCategory) params.set('category', currentCategory);
+    if (currentSearch) params.set('search', currentSearch);
+    if (targetPage > 1) params.set('page', String(targetPage));
+    const qs = params.toString();
+    return qs ? `/blog?${qs}` : '/blog';
+  };
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -110,13 +197,6 @@ export default function BlogListPage() {
   const handleClearFilters = () => {
     setSearchInput('');
     setSearchParams(new URLSearchParams());
-  };
-
-  const handlePageChange = (newPage) => {
-    const params = new URLSearchParams(searchParams);
-    params.set('page', newPage.toString());
-    setSearchParams(params);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const featuredArticle = articles.length > 0 && !currentSearch && !currentCategory && currentPage === 1
@@ -220,6 +300,14 @@ export default function BlogListPage() {
             <div className="w-8 h-8 border-3 border-accent border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             <p className="text-sm text-text-muted">Loading editorial articles...</p>
           </div>
+        ) : isNotFound ? (
+          <EmptyState
+            icon={BookOpen}
+            title="Blog Page Not Found"
+            description="The requested article archive page does not exist. Explore our active editorial guides from page 1."
+            actionLabel="View All Articles"
+            actionHref="/blog"
+          />
         ) : error ? (
           <div className="bg-white rounded-xl border border-red-200 p-8 text-center max-w-lg mx-auto">
             <p className="text-sm text-red-600 mb-4">{error}</p>
@@ -366,31 +454,45 @@ export default function BlogListPage() {
               </div>
             )}
 
-            {/* Pagination Controls */}
+            {/* Crawlable Pagination Controls */}
             {pagination.pages > 1 && (
-              <div className="flex items-center justify-center gap-2 pt-8">
-                <button
-                  type="button"
-                  onClick={() => handlePageChange(currentPage - 1)}
-                  disabled={currentPage <= 1}
-                  className="btn-ghost p-2 text-xs border border-border rounded-lg disabled:opacity-40"
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
+              <nav aria-label="Blog Pagination" className="flex items-center justify-center gap-2 pt-8">
+                {currentPage > 1 ? (
+                  <Link
+                    to={buildPageHref(currentPage - 1)}
+                    className="btn-ghost p-2 text-xs border border-border rounded-lg inline-flex items-center"
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </Link>
+                ) : (
+                  <span
+                    className="btn-ghost p-2 text-xs border border-border rounded-lg opacity-40 inline-flex items-center"
+                    aria-disabled="true"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </span>
+                )}
                 <span className="text-xs font-semibold text-primary px-3">
                   Page {currentPage} of {pagination.pages}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handlePageChange(currentPage + 1)}
-                  disabled={currentPage >= pagination.pages}
-                  className="btn-ghost p-2 text-xs border border-border rounded-lg disabled:opacity-40"
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
+                {currentPage < pagination.pages ? (
+                  <Link
+                    to={buildPageHref(currentPage + 1)}
+                    className="btn-ghost p-2 text-xs border border-border rounded-lg inline-flex items-center"
+                    aria-label="Next page"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </Link>
+                ) : (
+                  <span
+                    className="btn-ghost p-2 text-xs border border-border rounded-lg opacity-40 inline-flex items-center"
+                    aria-disabled="true"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </span>
+                )}
+              </nav>
             )}
           </div>
         )}

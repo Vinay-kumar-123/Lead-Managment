@@ -1,0 +1,25 @@
+{
+  "buildId": "a050e1d9570f3510",
+  "algorithm": "sha256-16",
+  "sourceInputCount": 96,
+  "ssrEntry": "backend/ssr/entry-ssr.cjs",
+  "ssrBundleBytes": 3029210,
+  "clientAssets": {
+    "scripts": [
+      "/assets/index--wy1aIlH.js"
+    ],
+    "stylesheets": [
+      "/assets/index-BvKjL_Vr.css"
+    ]
+  },
+  "routes": [
+    "/blog",
+    "/blog/:slug",
+    "/providers",
+    "/providers/:slug",
+    "/categories",
+    "/categories/:slug",
+    "/services",
+    "/services/:slug"
+  ]
+}

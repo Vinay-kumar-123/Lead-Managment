@@ -1,4 +1,5 @@
 import Provider from '../models/Provider.js';
+import ProviderService from '../models/ProviderService.js';
 import {
   searchPublicProviders,
   getSearchSuggestions,
@@ -6,6 +7,7 @@ import {
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
 import {
   PUBLIC_PROVIDER_PROJECTION,
+  PUBLIC_PROVIDER_SERVICE_ALLOWED_FIELDS,
   applyPublicProjection,
   toPublicProviderDto,
 } from '../utils/publicProviderDto.js';
@@ -95,7 +97,22 @@ export const providerController = {
         return errorResponse(res, `Provider profile with slug "${cleanSlug}" was not found or is unpublished.`, 404);
       }
 
-      return successResponse(res, toPublicProviderDto(provider));
+      let approvedServices = [];
+      if (provider._id) {
+        const svcQuery = ProviderService.find({
+          providerId: provider._id,
+          isDeleted: { $ne: true },
+          isActive: true,
+          approvalStatus: 'APPROVED',
+          publicationStatus: 'PUBLISHED',
+        })
+          .sort({ createdAt: -1 })
+          .limit(50);
+        applyPublicProjection(svcQuery, PUBLIC_PROVIDER_SERVICE_ALLOWED_FIELDS.join(' '));
+        approvedServices = await svcQuery.lean();
+      }
+
+      return successResponse(res, toPublicProviderDto(provider, { approvedServices }));
     } catch (err) {
       next(err);
     }

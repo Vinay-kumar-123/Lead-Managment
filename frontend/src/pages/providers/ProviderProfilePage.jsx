@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { usePageSsr } from '../../context/SsrDataContext.jsx';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import Badge from '../../components/common/Badge.jsx';
@@ -10,23 +11,34 @@ import {
   MapPin,
   ShieldAlert,
   CheckCircle2,
-  CalendarCheck,
   ArrowRight,
   UserX,
   Briefcase,
   Layers,
-  Sparkles,
   ShieldCheck,
-  Building,
   Phone,
   AlertCircle,
-  RotateCcw
+  RotateCcw,
 } from 'lucide-react';
 
 export default function ProviderProfilePage() {
   const { slug } = useParams();
-  const [provider, setProvider] = useState(null);
-  const [status, setStatus] = useState('loading'); // 'loading' | 'success' | 'not_found' | 'error'
+  const normalizedSlug = String(slug || '').toLowerCase();
+  const { page: ssrPage, isMatched: ssrMatched } = usePageSsr(
+    'provider_detail',
+    (_data, page) => String(page.slug || '').toLowerCase() === normalizedSlug
+  );
+  const consumedSsrSlugRef = useRef(ssrMatched ? normalizedSlug : null);
+
+  const [provider, setProvider] = useState(() =>
+    ssrMatched && ssrPage.status === 'success' ? ssrPage.provider || null : null
+  );
+  const [status, setStatus] = useState(() => {
+    if (!ssrMatched) return 'loading';
+    if (ssrPage.status === 'not_found') return 'not_found';
+    if (ssrPage.status === 'error') return 'error';
+    return ssrPage.provider ? 'success' : 'not_found';
+  }); // 'loading' | 'success' | 'not_found' | 'error'
   const [retryNonce, setRetryNonce] = useState(0);
 
   const isLoading = status === 'loading';
@@ -34,6 +46,16 @@ export default function ProviderProfilePage() {
   const hasLoadError = status === 'error';
 
   useEffect(() => {
+    if (
+      retryNonce === 0 &&
+      consumedSsrSlugRef.current === normalizedSlug &&
+      ssrMatched &&
+      ssrPage
+    ) {
+      return;
+    }
+    consumedSsrSlugRef.current = null;
+
     const controller = new AbortController();
     let isMounted = true;
 
@@ -68,7 +90,7 @@ export default function ProviderProfilePage() {
       isMounted = false;
       controller.abort();
     };
-  }, [slug, retryNonce]);
+  }, [slug, normalizedSlug, retryNonce, ssrMatched, ssrPage]);
 
   const providerSchemas = provider
     ? [
@@ -310,6 +332,63 @@ export default function ProviderProfilePage() {
                     >
                       <CheckCircle2 className="w-4 h-4 text-accent flex-shrink-0" aria-hidden="true" />
                       <span>{serviceName}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Approved Public Service Offerings */}
+            {Array.isArray(provider.approvedServices) && provider.approvedServices.length > 0 && (
+              <section
+                aria-labelledby="approved-services-heading"
+                className="bg-white p-6 sm:p-8 rounded-2xl border border-border/80 shadow-xs"
+              >
+                <h2
+                  id="approved-services-heading"
+                  className="text-xl font-bold text-primary mb-4 flex items-center gap-2"
+                >
+                  <Briefcase className="w-5 h-5 text-accent" aria-hidden="true" />
+                  <span>Catalogued Service Packages</span>
+                </h2>
+                <div className="space-y-4">
+                  {provider.approvedServices.map((svc, idx) => (
+                    <div
+                      key={svc._id || svc.slug || idx}
+                      className="p-4 sm:p-5 rounded-xl border border-border/70 bg-slate-50/60"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+                        <div>
+                          <h3 className="text-base font-bold text-primary">{svc.title}</h3>
+                          {(svc.category || svc.subcategory) && (
+                            <p className="text-xs text-text-muted mt-0.5">
+                              {[svc.category, svc.subcategory].filter(Boolean).join(' • ')}
+                            </p>
+                          )}
+                        </div>
+                        {svc.priceLabel && (
+                          <span className="text-xs font-bold text-accent bg-accent-50 border border-accent-100 px-2.5 py-1 rounded">
+                            {svc.priceLabel}
+                          </span>
+                        )}
+                      </div>
+                      {(svc.shortDescription || svc.description) && (
+                        <p className="text-xs sm:text-sm text-text-muted leading-relaxed mb-3">
+                          {svc.shortDescription || svc.description}
+                        </p>
+                      )}
+                      {Array.isArray(svc.deliverables) && svc.deliverables.length > 0 && (
+                        <ul className="flex flex-wrap gap-1.5 text-[11px] text-text-primary">
+                          {svc.deliverables.slice(0, 6).map((item, dIdx) => (
+                            <li
+                              key={dIdx}
+                              className="px-2 py-0.5 rounded bg-white border border-border/70"
+                            >
+                              {item}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   ))}
                 </div>

@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { usePageSsr } from '../../context/SsrDataContext.jsx';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import ProviderCard from '../../components/marketplace/ProviderCard.jsx';
@@ -8,7 +9,11 @@ import ServiceCard from '../../components/marketplace/ServiceCard.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import { getServiceBySlug, services } from '../../data/services.js';
 import providerService from '../../services/providerService.js';
-import { buildBreadcrumbSchema } from '../../utils/seo.js';
+import {
+  buildBreadcrumbSchema,
+  buildServiceSchema,
+  buildFaqSchema,
+} from '../../utils/seo.js';
 import {
   Layers,
   Hammer,
@@ -22,7 +27,7 @@ import {
   ShieldCheck,
   ArrowRight,
   FileQuestion,
-  CalendarCheck
+  CalendarCheck,
 } from 'lucide-react';
 
 const iconMap = {
@@ -34,14 +39,32 @@ const iconMap = {
 
 export default function ServiceDetailPage() {
   const { slug } = useParams();
-  const service = getServiceBySlug(slug);
+  const normalizedSlug = String(slug || '').toLowerCase();
+  const { page: ssrPage, isMatched: ssrMatched } = usePageSsr(
+    'service_detail',
+    (_data, page) => String(page.slug || '').toLowerCase() === normalizedSlug
+  );
+  const consumedSsrSlugRef = useRef(ssrMatched ? normalizedSlug : null);
+
+  const service =
+    (ssrMatched && ssrPage?.status === 'success' ? ssrPage.service : null) ||
+    (ssrMatched && ssrPage?.status === 'not_found' ? null : getServiceBySlug(slug));
 
   // Accordion state for FAQs
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
-  const [matchedProviders, setMatchedProviders] = useState([]);
-  const [providersLoading, setProvidersLoading] = useState(Boolean(service));
+  const [matchedProviders, setMatchedProviders] = useState(() =>
+    ssrMatched && Array.isArray(ssrPage?.providers) ? ssrPage.providers : []
+  );
+  const [providersLoading, setProvidersLoading] = useState(() =>
+    Boolean(service) && !ssrMatched
+  );
 
   useEffect(() => {
+    if (consumedSsrSlugRef.current === normalizedSlug && ssrMatched && ssrPage) {
+      return;
+    }
+    consumedSsrSlugRef.current = null;
+
     if (!service) {
       setMatchedProviders([]);
       setProvidersLoading(false);
@@ -67,7 +90,19 @@ export default function ServiceDetailPage() {
     return () => {
       isMounted = false;
     };
-  }, [service?.slug, service?.categorySlug, service?.name]);
+  }, [service?.slug, service?.categorySlug, service?.name, normalizedSlug, ssrMatched, ssrPage]);
+
+  const serviceJsonLd = service
+    ? [
+        buildBreadcrumbSchema([
+          { name: 'Services', path: '/services' },
+          { name: service.categoryName, path: `/categories/${service.categorySlug}` },
+          { name: service.name, path: `/services/${service.slug}` },
+        ]),
+        buildServiceSchema(service),
+        buildFaqSchema(service.faqs),
+      ].filter(Boolean)
+    : null;
 
   usePageMeta({
     title: service ? `${service.name} Services — Dealsathi` : 'Service Not Found — Dealsathi',
@@ -76,13 +111,7 @@ export default function ServiceDetailPage() {
       : 'The requested service does not exist in the Dealsathi catalog.',
     canonical: service ? `https://dealsathi.in/services/${service.slug}` : null,
     robots: service ? null : 'noindex, nofollow',
-    jsonLd: service
-      ? buildBreadcrumbSchema([
-          { name: 'Categories', path: '/categories' },
-          { name: service.categoryName, path: `/categories/${service.categorySlug}` },
-          { name: service.name, path: `/services/${service.slug}` },
-        ])
-      : null,
+    jsonLd: serviceJsonLd,
   });
 
   if (!service) {
@@ -113,7 +142,7 @@ export default function ServiceDetailPage() {
         <div className="container-max py-3 px-4 sm:px-6 lg:px-8">
           <Breadcrumb
             items={[
-              { label: 'Categories', href: '/categories' },
+              { label: 'Services', href: '/services' },
               { label: service.categoryName, href: `/categories/${service.categorySlug}` },
               { label: service.name },
             ]}

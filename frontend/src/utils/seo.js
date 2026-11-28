@@ -19,7 +19,7 @@ export function buildCanonical(path = '') {
 
 export function resolveAbsoluteImageUrl(rawUrl) {
   const trimmed = String(rawUrl || '').trim();
-  if (!trimmed || /^\/assets\/blog\//i.test(trimmed)) {
+  if (!trimmed || /^\/assets\/blog\//i.test(trimmed) || /^\/uploads\//i.test(trimmed)) {
     return siteConfig.logoUrl;
   }
   if (/^https?:\/\//i.test(trimmed)) {
@@ -85,8 +85,6 @@ export function buildLocalBusinessSchema(provider) {
       '@type': 'PostalAddress',
       addressLocality: provider.city,
       ...(provider.state ? { addressRegion: provider.state } : {}),
-      ...(provider.address ? { streetAddress: provider.address } : {}),
-      ...(provider.pinCode ? { postalCode: provider.pinCode } : {}),
       addressCountry: 'IN',
     },
   };
@@ -105,4 +103,66 @@ export function buildLocalBusinessSchema(provider) {
   }
 
   return schema;
+}
+
+export function buildCollectionPageSchema({ name, description, url, items = [] }) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name,
+    description,
+    url,
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: (Array.isArray(items) ? items : [])
+        .filter((item) => item && item.name && item.url)
+        .slice(0, 20)
+        .map((item, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: item.name,
+          url: item.url,
+        })),
+    },
+  };
+}
+
+export function buildServiceSchema(service) {
+  if (!service || !service.name || !service.slug) return null;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Service',
+    name: service.name,
+    description: service.shortDescription || service.description || '',
+    serviceType: service.categoryName || service.name,
+    url: buildCanonical(`/services/${service.slug}`),
+    provider: {
+      '@type': 'Organization',
+      name: siteConfig.name,
+      url: siteConfig.url,
+    },
+    areaServed: {
+      '@type': 'Country',
+      name: 'India',
+    },
+  };
+}
+
+export function buildFaqSchema(faqs = []) {
+  const validFaqs = (Array.isArray(faqs) ? faqs : []).filter(
+    (faq) => faq && faq.q && faq.a
+  );
+  if (validFaqs.length === 0) return null;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: validFaqs.map((faq) => ({
+      '@type': 'Question',
+      name: faq.q,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: faq.a,
+      },
+    })),
+  };
 }

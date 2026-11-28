@@ -3,6 +3,11 @@ import Blog from '../models/Blog.js';
 import { defaultBlogs } from '../controllers/blogController.js';
 import env from '../config/env.js';
 import logger from '../utils/logger.js';
+import {
+  escapeHtml,
+  renderMarkdownToHtml,
+  safeJsonForHtmlScript,
+} from '../utils/markdownRenderer.js';
 
 const SITE_NAME = 'Dealsathi';
 const DEFAULT_TITLE = 'Dealsathi — Discover. Connect. Get Things Done.';
@@ -24,16 +29,6 @@ function resolveAssetUrl(rawUrl, siteUrl) {
   return `${siteUrl}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
 }
 
-function escapeHtml(unsafe) {
-  if (!unsafe) return '';
-  return String(unsafe)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
-
 export const renderController = {
   /**
    * GET /render/blog/:slug
@@ -48,20 +43,42 @@ export const renderController = {
 
       const isDbConnected = mongoose.connection.readyState === 1;
       let blog = null;
+      let dbQueryFailed = false;
 
       if (isDbConnected) {
         try {
           blog = await Blog.findOne({ slug: cleanSlug, status: 'published', isDeleted: { $ne: true } }).lean();
         } catch (dbErr) {
-          logger.warn('Failed querying article for SSR render', { slug: cleanSlug, error: dbErr.message });
+          dbQueryFailed = true;
+          logger.error('Failed querying article for SSR render', { slug: cleanSlug, error: dbErr.message });
         }
       }
 
-      if (!blog) {
+      if (dbQueryFailed) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(503).send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Service Temporarily Unavailable — ${SITE_NAME}</title>
+  <meta name="robots" content="noindex, nofollow">
+</head>
+<body style="font-family:sans-serif;padding:40px;text-align:center;">
+  <h1>Editorial Service Temporarily Unavailable</h1>
+  <p>We are unable to verify this article right now. Please try again shortly.</p>
+</body>
+</html>`);
+      }
+
+      // Never fall back to seed defaultBlogs when MongoDB is connected.
+      if (!isDbConnected && !blog) {
         blog = defaultBlogs.find((b) => b.slug === cleanSlug && b.status === 'published');
       }
 
       if (!blog) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
         return res.status(404).send(`<!doctype html>
 <html lang="en">
 <head>
@@ -150,14 +167,18 @@ export const renderController = {
 
     <!-- Article JSON-LD Structured Data -->
     <script type="application/ld+json">
-${JSON.stringify(jsonLd, null, 2)}
+${safeJsonForHtmlScript(jsonLd)}
     </script>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.6; color: #0f172a; max-width: 800px; margin: 0 auto; padding: 24px; }
       h1 { font-size: 2rem; color: #012A7A; margin-bottom: 0.5rem; }
+      h2 { font-size: 1.4rem; color: #012A7A; margin-top: 1.75rem; margin-bottom: 0.5rem; }
+      h3 { font-size: 1.15rem; color: #012A7A; margin-top: 1.25rem; margin-bottom: 0.5rem; }
       .meta { font-size: 0.875rem; color: #64748b; margin-bottom: 1.5rem; }
       .excerpt { font-size: 1.125rem; font-weight: 500; color: #334155; margin-bottom: 2rem; }
-      .content { white-space: pre-wrap; }
+      .content p { margin: 0 0 1rem; }
+      .content ul, .content ol { margin: 0 0 1rem; padding-left: 1.5rem; }
+      .content li { margin-bottom: 0.4rem; }
     </style>
   </head>
   <body>
@@ -172,14 +193,14 @@ ${JSON.stringify(jsonLd, null, 2)}
         <p class="excerpt">${escapeHtml(blog.excerpt)}</p>
       </header>
       <div class="content">
-${escapeHtml(blog.content)}
+${renderMarkdownToHtml(blog.content)}
       </div>
     </article>
   </body>
 </html>`;
 
       res.header('Content-Type', 'text/html; charset=utf-8');
-      res.header('Cache-Control', 'public, max-age=1800, stale-while-revalidate=300');
+      res.header('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=60');
       return res.status(200).send(html);
     } catch (err) {
       logger.error('Error rendering blog page for SEO', { error: err.message });

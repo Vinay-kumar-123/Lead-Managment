@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { computeFrontendBuildSignature } from './build-signature.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,25 +83,42 @@ export function validateDistSeoFiles(distDir) {
   }
 }
 
+export function injectBuildMetaIntoHtml(html, buildId) {
+  if (!buildId) return html;
+  const cleaned = String(html).replace(
+    /<meta\s+name=["']x-dealsathi-build["'][^>]*>\s*/gi,
+    ''
+  );
+  const tag = `  <meta name="x-dealsathi-build" content="${String(buildId)}" />\n  `;
+  if (/<\/head>/i.test(cleaned)) {
+    return cleaned.replace(/<\/head>/i, `${tag}</head>`);
+  }
+  return cleaned;
+}
+
 /**
  * Generates dist/_spa.html from the unmodified Vite-generated dist/index.html shell
  * before any homepage prerendering overwrites dist/index.html.
  */
-export function prepareSpaFallback(distDir = DEFAULT_DIST_DIR) {
+export function prepareSpaFallback(distDir = DEFAULT_DIST_DIR, options = {}) {
   const indexPath = path.join(distDir, 'index.html');
   if (!fs.existsSync(indexPath)) {
     throw new Error('dist/index.html not found. Run "vite build" first.');
   }
 
+  const buildId =
+    options?.buildId || computeFrontendBuildSignature(path.resolve(distDir, '..')).buildId;
+
   const templateHtml = fs.readFileSync(indexPath, 'utf8');
   validateNeutralSpaHtml(templateHtml, 'dist/index.html (pre-prerender template)', distDir);
 
+  const spaHtmlWithBuild = injectBuildMetaIntoHtml(templateHtml, buildId);
   const spaPath = path.join(distDir, '_spa.html');
-  fs.writeFileSync(spaPath, templateHtml, 'utf8');
+  fs.writeFileSync(spaPath, spaHtmlWithBuild, 'utf8');
 
   const writtenSpa = fs.readFileSync(spaPath, 'utf8');
   validateNeutralSpaHtml(writtenSpa, 'dist/_spa.html', distDir);
-  return { templateHtml, spaPath };
+  return { templateHtml, spaPath, buildId };
 }
 
 // Standalone CLI execution for Release Unit A (neutral CSR + _spa.html only)

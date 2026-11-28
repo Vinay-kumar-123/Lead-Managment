@@ -1,12 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, useLocation, Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { usePageSsr, normalizeRouteKey } from '../../context/SsrDataContext.jsx';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import ProviderCard from '../../components/marketplace/ProviderCard.jsx';
-import EmptyState from '../../components/common/EmptyState.jsx';
 import providerService from '../../services/providerService.js';
 import { useCategories } from '../../hooks/useCategories.js';
-import { buildBreadcrumbSchema } from '../../utils/seo.js';
+import {
+  buildBreadcrumbSchema,
+  buildCanonical,
+  buildCollectionPageSchema,
+} from '../../utils/seo.js';
 import {
   Search,
   MapPin,
@@ -23,9 +27,93 @@ import {
   AlertCircle,
 } from 'lucide-react';
 
+function buildClientProviderSeo({
+  categorySlug,
+  subcategorySlug,
+  city,
+  search,
+  sort,
+  strictLocation,
+  page,
+  totalCount,
+  searchMeta,
+  isLoading,
+  isNotFound,
+  getCategoryBySlug,
+}) {
+  if (isNotFound) {
+    return {
+      title: 'Provider Listing Not Found — Dealsathi',
+      description: 'The requested provider listing page or filter combination was not found on Dealsathi.',
+      canonical: null,
+      robots: 'noindex, nofollow',
+    };
+  }
+
+  const catObj = categorySlug ? getCategoryBySlug(categorySlug) : null;
+  const cleanSub = String(subcategorySlug || '').toLowerCase().trim();
+  const subObj =
+    catObj && cleanSub
+      ? (catObj.subcategories || []).find((s) => s.slug === cleanSub && s.isActive !== false)
+      : null;
+
+  const cleanCity = String(city || '').trim();
+  const subjectLabel = subObj?.name || catObj?.name || '';
+
+  const canonicalParams = new URLSearchParams();
+  if (catObj?.slug || categorySlug) {
+    canonicalParams.set('category', catObj?.slug || categorySlug);
+  }
+  if (subObj?.slug || cleanSub) {
+    canonicalParams.set('subcategory', subObj?.slug || cleanSub);
+  }
+  if (cleanCity) {
+    canonicalParams.set('city', cleanCity);
+  }
+  if (page > 1) {
+    canonicalParams.set('page', String(page));
+  }
+  const canonicalQs = canonicalParams.toString();
+  const canonical = buildCanonical(canonicalQs ? `/providers?${canonicalQs}` : '/providers');
+
+  const hasNonIndexableParams = Boolean(
+    String(search || '').trim() || String(sort || '').trim() || strictLocation
+  );
+  const hasFacetFilters = Boolean(categorySlug || cleanSub || cleanCity || page > 1);
+  const isThinOrRelaxed =
+    !isLoading &&
+    (Boolean(searchMeta?.locationRelaxed) || (hasFacetFilters && totalCount === 0));
+  const robots = hasNonIndexableParams || isThinOrRelaxed ? 'noindex, follow' : null;
+
+  const titleParts = [
+    subObj ? `${subObj.name} Providers` : catObj ? `${catObj.name} Providers` : 'Verified Service Providers',
+  ];
+  if (cleanCity) titleParts.push(`in ${cleanCity}`);
+  if (page > 1 && !hasNonIndexableParams) titleParts.push(`(Page ${page})`);
+
+  const title = `${titleParts.join(' ')} — Dealsathi`;
+  const description = cleanCity
+    ? subjectLabel
+      ? `Browse vetted ${subjectLabel} professionals and businesses in ${cleanCity} on Dealsathi. Compare verified profiles and request custom quotes.`
+      : `Browse vetted service providers and specialists in ${cleanCity} on Dealsathi. Compare verified profiles and request custom quotes.`
+    : subjectLabel
+      ? `Discover manually verified ${subjectLabel} professionals across India on Dealsathi. Compare capabilities, service areas, and request tailored quotes.`
+      : 'Discover manually verified service providers across India on Dealsathi. Compare capabilities, service areas, and request tailored quotes.';
+
+  return { title, description, canonical, robots };
+}
+
 export default function ProvidersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const currentRouteKey = normalizeRouteKey(location.pathname, location.search);
   const { categories, getCategoryBySlug } = useCategories();
+
+  const { ssr, page: ssrPage, isMatched: ssrMatched } = usePageSsr(
+    'providers_list',
+    (data) => data.route === currentRouteKey
+  );
+  const hasNavigatedRef = useRef(false);
 
   // State initialized from URL query parameters
   const [searchTerm, setSearchTerm] = useState(
@@ -47,24 +135,71 @@ export default function ProvidersPage() {
     Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1)
   );
 
-  const [providersList, setProvidersList] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [searchMeta, setSearchMeta] = useState(null);
-  const [isFallbackMode, setIsFallbackMode] = useState(false);
-  const [fetchError, setFetchError] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [providersList, setProvidersList] = useState(() =>
+    ssrMatched ? ssrPage.providers || [] : []
+  );
+  const [totalCount, setTotalCount] = useState(() =>
+    ssrMatched && typeof ssrPage.total === 'number' ? ssrPage.total : 0
+  );
+  const [totalPages, setTotalPages] = useState(() =>
+    ssrMatched ? ssrPage.totalPages || 1 : 1
+  );
+  const [searchMeta, setSearchMeta] = useState(() =>
+    ssrMatched ? ssrPage.meta || null : null
+  );
+  const [isFallbackMode, setIsFallbackMode] = useState(() =>
+    Boolean(ssrMatched && ssrPage.isFallback)
+  );
+  const [isNotFound, setIsNotFound] = useState(() =>
+    Boolean(ssrMatched && ssrPage.status === 'not_found')
+  );
+  const [fetchError, setFetchError] = useState(() =>
+    ssrMatched ? ssrPage.error || '' : ''
+  );
+  const [isLoading, setIsLoading] = useState(() => !ssrMatched);
 
   const [serviceSuggestions, setServiceSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const suggestionBoxRef = useRef(null);
 
+  const activeStrictLocation = searchParams.get('strictLocation') === 'true';
+  const seoMeta =
+    ssrMatched && ssrPage?.seo
+      ? ssrPage.seo
+      : buildClientProviderSeo({
+          categorySlug: selectedCategory,
+          subcategorySlug: selectedSubcategory,
+          city: locationTerm,
+          search: searchTerm,
+          sort: selectedSort,
+          strictLocation: activeStrictLocation,
+          page: currentPage,
+          totalCount,
+          searchMeta,
+          isLoading,
+          isNotFound,
+          getCategoryBySlug,
+        });
+
   usePageMeta({
-    title: 'Find Verified Service Providers — Dealsathi',
-    description:
-      'Search and filter vetted service providers, agencies, and professionals across India on Dealsathi.',
-    canonical: 'https://dealsathi.in/providers',
-    jsonLd: buildBreadcrumbSchema([{ name: 'Service Providers', path: '/providers' }]),
+    title: seoMeta.title,
+    description: seoMeta.description,
+    canonical: seoMeta.canonical,
+    robots: seoMeta.robots,
+    jsonLd: isNotFound
+      ? null
+      : [
+          buildBreadcrumbSchema([{ name: 'Service Providers', path: '/providers' }]),
+          buildCollectionPageSchema({
+            name: seoMeta.title,
+            description: seoMeta.description,
+            url: seoMeta.canonical || buildCanonical('/providers'),
+            items: providersList.slice(0, 12).map((p) => ({
+              name: p.businessName,
+              url: buildCanonical(`/providers/${p.slug}`),
+            })),
+          }),
+        ],
   });
 
   // Close suggestion dropdown on outside click
@@ -92,7 +227,7 @@ export default function ProvidersPage() {
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  // Query providerService when searchParams change
+  // Query providerService when searchParams change (skip initial mount when SSR matched)
   useEffect(() => {
     const serviceParam =
       searchParams.get('service') || searchParams.get('search') || searchParams.get('q') || '';
@@ -100,7 +235,9 @@ export default function ProvidersPage() {
     const catParam = searchParams.get('category') || '';
     const subParam = searchParams.get('subcategory') || '';
     const sortParam = searchParams.get('sort') || '';
-    const pageParam = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const rawPage = searchParams.get('page');
+    const parsedPage = rawPage ? parseInt(rawPage, 10) : 1;
+    const pageParam = Math.max(1, parsedPage || 1);
 
     setSearchTerm(serviceParam);
     setLocationTerm(cityParam);
@@ -109,9 +246,15 @@ export default function ProvidersPage() {
     setSelectedSort(sortParam);
     setCurrentPage(pageParam);
 
+    if (!hasNavigatedRef.current && ssr?.route === currentRouteKey && ssrPage) {
+      return;
+    }
+    hasNavigatedRef.current = true;
+
     let isMounted = true;
     setIsLoading(true);
     setFetchError('');
+    setIsNotFound(false);
 
     providerService
       .getProviders({
@@ -125,11 +268,16 @@ export default function ProvidersPage() {
       })
       .then((res) => {
         if (!isMounted) return;
-        setProvidersList(res.data || []);
-        setTotalCount(typeof res.total === 'number' ? res.total : (res.data || []).length);
-        setTotalPages(res.totalPages || 1);
+        const rows = res.data || [];
+        const pages = res.totalPages || 1;
+        setProvidersList(rows);
+        setTotalCount(typeof res.total === 'number' ? res.total : rows.length);
+        setTotalPages(pages);
         setSearchMeta(res.meta || null);
         setIsFallbackMode(Boolean(res.isFallback));
+        if (pageParam > 1 && pageParam > pages) {
+          setIsNotFound(true);
+        }
         setIsLoading(false);
       })
       .catch((err) => {
@@ -148,24 +296,31 @@ export default function ProvidersPage() {
     return () => {
       isMounted = false;
     };
-  }, [searchParams]);
+  }, [searchParams, currentRouteKey, ssr, ssrPage]);
 
-  const pushSearchParams = ({
+  const buildProvidersHref = ({
     search = searchTerm,
-    location = locationTerm,
+    location: loc = locationTerm,
     category = selectedCategory,
     subcategory = selectedSubcategory,
     sort = selectedSort,
     page = 1,
   } = {}) => {
     const params = new URLSearchParams();
-    if (search && search.trim()) params.set('search', search.trim());
-    if (location && location.trim()) params.set('city', location.trim());
     if (category) params.set('category', category);
     if (subcategory) params.set('subcategory', subcategory);
+    if (loc && loc.trim()) params.set('city', loc.trim());
+    if (search && search.trim()) params.set('search', search.trim());
     if (sort) params.set('sort', sort);
     if (page > 1) params.set('page', String(page));
-    setSearchParams(params);
+    const qs = params.toString();
+    return qs ? `/providers?${qs}` : '/providers';
+  };
+
+  const pushSearchParams = (overrides = {}) => {
+    const href = buildProvidersHref(overrides);
+    const qIdx = href.indexOf('?');
+    setSearchParams(qIdx >= 0 ? new URLSearchParams(href.slice(qIdx + 1)) : new URLSearchParams());
   };
 
   // Synchronize form filter actions to URL
@@ -538,11 +693,22 @@ export default function ProvidersPage() {
           </div>
         )}
 
-        {/* Results Grid / Error / Empty State */}
+        {/* Results Grid / Error / Not Found / Empty State */}
         {isLoading ? (
           <div className="py-20 text-center">
             <div className="w-8 h-8 border-3 border-accent border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             <p className="text-sm text-text-muted">Loading providers...</p>
+          </div>
+        ) : isNotFound ? (
+          <div className="bg-white rounded-2xl border border-border/80 p-8 sm:p-10 text-center max-w-xl mx-auto shadow-xs">
+            <SlidersHorizontal className="w-10 h-10 text-text-muted mx-auto mb-3" aria-hidden="true" />
+            <h2 className="text-lg font-bold text-primary mb-2">Listing Page Not Found</h2>
+            <p className="text-xs sm:text-sm text-text-muted leading-relaxed mb-5">
+              The requested provider directory filter or page number does not exist. Explore our verified providers directory instead.
+            </p>
+            <Link to="/providers" className="btn-primary text-xs py-2.5 px-5 inline-flex items-center gap-2">
+              Browse Active Providers
+            </Link>
           </div>
         ) : fetchError ? (
           <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center max-w-xl mx-auto">
@@ -565,31 +731,47 @@ export default function ProvidersPage() {
               ))}
             </div>
 
-            {/* Pagination Controls */}
+            {/* Crawlable Pagination Controls */}
             {totalPages > 1 && (
-              <div className="mt-10 flex items-center justify-center gap-3">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1}
-                  onClick={() => pushSearchParams({ page: currentPage - 1 })}
-                  className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1 disabled:opacity-40"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Previous</span>
-                </button>
+              <nav aria-label="Provider Directory Pagination" className="mt-10 flex items-center justify-center gap-3">
+                {currentPage > 1 ? (
+                  <Link
+                    to={buildProvidersHref({ page: currentPage - 1 })}
+                    className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>Previous</span>
+                  </Link>
+                ) : (
+                  <span
+                    className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1 opacity-40"
+                    aria-disabled="true"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>Previous</span>
+                  </span>
+                )}
                 <span className="text-xs font-semibold text-primary px-2">
                   Page {currentPage} of {totalPages}
                 </span>
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => pushSearchParams({ page: currentPage + 1 })}
-                  className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1 disabled:opacity-40"
-                >
-                  <span>Next</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
+                {currentPage < totalPages ? (
+                  <Link
+                    to={buildProvidersHref({ page: currentPage + 1 })}
+                    className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </Link>
+                ) : (
+                  <span
+                    className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1 opacity-40"
+                    aria-disabled="true"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </span>
+                )}
+              </nav>
             )}
           </>
         ) : (

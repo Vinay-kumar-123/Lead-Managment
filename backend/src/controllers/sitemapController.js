@@ -2,21 +2,21 @@ import mongoose from 'mongoose';
 import Blog from '../models/Blog.js';
 import Provider from '../models/Provider.js';
 import Category from '../models/Category.js';
-import { defaultBlogs } from '../controllers/blogController.js';
-import { CANONICAL_MAIN_CATEGORIES } from '../services/categoryService.js';
+import categoryService, { CANONICAL_MAIN_CATEGORIES } from '../services/categoryService.js';
 import env from '../config/env.js';
 import logger from '../utils/logger.js';
+import { normalizeCityDisplay } from '../utils/providerFilterUrl.js';
 
 // Google sitemaps.org protocol limits a single sitemap to 50,000 URLs / 50 MB uncompressed.
-// Once combined URL volume approaches this threshold, introduce a sitemap index splitting
-// categories, blogs, and providers into dedicated paginated sitemap files.
 const MAX_SITEMAP_URLS = 50000;
 const MAX_DB_DOCS_PER_TYPE = 10000;
+const MAX_FILTERED_SITEMAP_URLS = 200;
 
 // Static public pages that belong in the sitemap (excludes /admin, /provider, /api, /render)
 const STATIC_ROUTES = [
   { loc: '/', changefreq: 'weekly', priority: '1.0' },
   { loc: '/categories', changefreq: 'weekly', priority: '0.9' },
+  { loc: '/services', changefreq: 'weekly', priority: '0.85' },
   { loc: '/providers', changefreq: 'weekly', priority: '0.8' },
   { loc: '/get-quote', changefreq: 'monthly', priority: '0.9' },
   { loc: '/become-a-partner', changefreq: 'monthly', priority: '0.8' },
@@ -70,52 +70,50 @@ export const sitemapController = {
     try {
       const siteUrl = env.siteUrl;
       const isDbConnected = mongoose.connection.readyState === 1;
+      if (!isDbConnected) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(503).type('text/plain').send('Sitemap temporarily unavailable: database offline.');
+      }
+
       let categories = [];
       let articles = [];
       let providers = [];
-      let dbQueryFailed = false;
+      let publicCategoriesTree = [];
 
-      if (isDbConnected) {
-        try {
-          // Strictly active canonical categories, published non-deleted blogs, and verified+published non-dev providers
-          [categories, articles, providers] = await Promise.all([
-            Category.find({ isMain: true, isActive: true, isDeleted: { $ne: true } })
-              .select('slug updatedAt')
-              .sort({ displayOrder: 1 })
-              .limit(20)
-              .lean(),
-            Blog.find({ status: 'published', isDeleted: { $ne: true } })
-              .select('slug publishedAt updatedAt')
-              .sort({ publishedAt: -1 })
-              .limit(MAX_DB_DOCS_PER_TYPE)
-              .lean(),
-            Provider.find({
-              isDeleted: { $ne: true },
-              verificationStatus: 'VERIFIED',
-              publicationStatus: 'PUBLISHED',
-              isDevSample: { $ne: true },
-            })
-              .select('slug publishedAt updatedAt')
-              .sort({ publishedAt: -1 })
-              .limit(MAX_DB_DOCS_PER_TYPE)
-              .lean(),
-          ]);
-        } catch (dbErr) {
-          dbQueryFailed = true;
-          logger.warn('Failed querying published records for sitemap, falling back to safe defaults', {
-            error: dbErr.message,
-          });
-        }
+      try {
+        // Strictly active canonical categories, published non-deleted blogs, and verified+published non-dev providers
+        [categories, articles, providers] = await Promise.all([
+          Category.find({ isMain: true, isActive: true, isDeleted: { $ne: true } })
+            .select('slug updatedAt')
+            .sort({ displayOrder: 1 })
+            .limit(20)
+            .lean(),
+          Blog.find({ status: 'published', isDeleted: { $ne: true } })
+            .select('slug publishedAt updatedAt')
+            .sort({ publishedAt: -1 })
+            .limit(MAX_DB_DOCS_PER_TYPE)
+            .lean(),
+          Provider.find({
+            isDeleted: { $ne: true },
+            verificationStatus: 'VERIFIED',
+            publicationStatus: 'PUBLISHED',
+            isDevSample: { $ne: true },
+          })
+            .select('slug categorySlug subcategory subcategorySlug city publishedAt updatedAt')
+            .sort({ publishedAt: -1 })
+            .limit(MAX_DB_DOCS_PER_TYPE)
+            .lean(),
+        ]);
+      } catch (dbErr) {
+        logger.error('Failed querying live records for sitemap', { error: dbErr.message });
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(503).type('text/plain').send('Sitemap temporarily unavailable.');
       }
 
-      // If DB is disconnected or query failed, fall back to canonical static categories & published defaultBlogs
-      if (!isDbConnected || dbQueryFailed) {
-        if (categories.length === 0) {
-          categories = CANONICAL_MAIN_CATEGORIES.map((c) => ({ slug: c.slug }));
-        }
-        if (articles.length === 0) {
-          articles = defaultBlogs.filter((b) => b.status === 'published');
-        }
+      try {
+        publicCategoriesTree = await categoryService.getPublicCategories({ readOnly: true });
+      } catch {
+        publicCategoriesTree = [];
       }
 
       const entries = [];
@@ -137,12 +135,7 @@ export const sitemapController = {
 
       // 2. Canonical Category Landing Pages (/categories/:slug)
       const activeCanonicalCategories = categories.filter((c) => CANONICAL_CATEGORY_SLUGS.has(normalizeSlug(c.slug)));
-      const categoriesForSitemap =
-        activeCanonicalCategories.length > 0
-          ? activeCanonicalCategories
-          : !isDbConnected || dbQueryFailed
-          ? CANONICAL_MAIN_CATEGORIES
-          : [];
+      const categoriesForSitemap = activeCanonicalCategories;
       for (const category of categoriesForSitemap) {
         const cleanSlug = normalizeSlug(category.slug);
         if (!cleanSlug) continue;
@@ -187,6 +180,112 @@ export const sitemapController = {
           changefreq: 'weekly',
           priority: '0.8',
         });
+      }
+
+      // 6. Finite, populated, distinct canonical filtered `/providers` URLs
+      const subcategoryLookup = new Map();
+      for (const cat of Array.isArray(publicCategoriesTree) ? publicCategoriesTree : []) {
+        const cSlug = normalizeSlug(cat.slug);
+        if (!cSlug || !CANONICAL_CATEGORY_SLUGS.has(cSlug)) continue;
+        for (const sub of Array.isArray(cat.subcategories) ? cat.subcategories : []) {
+          if (sub && sub.isActive !== false && sub.slug && sub.name) {
+            subcategoryLookup.set(`${cSlug}::${String(sub.name).trim().toLowerCase()}`, sub.slug);
+            subcategoryLookup.set(`${cSlug}::${normalizeSlug(sub.slug)}`, sub.slug);
+          }
+        }
+      }
+
+      const validProviders = providers.filter((p) => normalizeSlug(p.slug));
+      if (validProviders.length > 0) {
+        const allSignature = validProviders.map((p) => normalizeSlug(p.slug)).sort().join('|');
+        const seenFilterSets = new Set([allSignature]);
+        const facetMap = new Map();
+
+        const registerFacet = (paramsList, providerObj, rank) => {
+          const qs = new URLSearchParams(paramsList).toString();
+          if (!qs) return;
+          if (!facetMap.has(qs)) {
+            facetMap.set(qs, { qs, rank, items: [] });
+          }
+          facetMap.get(qs).items.push(providerObj);
+        };
+
+        for (const p of validProviders) {
+          const catSlug = normalizeSlug(p.categorySlug);
+          const hasValidCat = catSlug && CANONICAL_CATEGORY_SLUGS.has(catSlug);
+          const cityDisplay = normalizeCityDisplay(p.city);
+          const subKey =
+            hasValidCat && (p.subcategorySlug || p.subcategory)
+              ? `${catSlug}::${String(p.subcategorySlug || p.subcategory).trim().toLowerCase()}`
+              : '';
+          const subSlug = subKey ? subcategoryLookup.get(subKey) || '' : '';
+
+          if (hasValidCat) {
+            registerFacet([['category', catSlug]], p, 1);
+          }
+          if (cityDisplay) {
+            registerFacet([['city', cityDisplay]], p, 2);
+          }
+          if (hasValidCat && subSlug) {
+            registerFacet(
+              [
+                ['category', catSlug],
+                ['subcategory', subSlug],
+              ],
+              p,
+              3
+            );
+          }
+          if (hasValidCat && cityDisplay) {
+            registerFacet(
+              [
+                ['category', catSlug],
+                ['city', cityDisplay],
+              ],
+              p,
+              4
+            );
+          }
+          if (hasValidCat && subSlug && cityDisplay) {
+            registerFacet(
+              [
+                ['category', catSlug],
+                ['subcategory', subSlug],
+                ['city', cityDisplay],
+              ],
+              p,
+              5
+            );
+          }
+        }
+
+        const sortedFacets = Array.from(facetMap.values()).sort(
+          (a, b) => a.rank - b.rank || b.items.length - a.items.length || a.qs.localeCompare(b.qs)
+        );
+
+        let filteredAdded = 0;
+        for (const facet of sortedFacets) {
+          if (filteredAdded >= MAX_FILTERED_SITEMAP_URLS) break;
+          if (facet.items.length === 0) continue;
+          const sig = facet.items.map((p) => normalizeSlug(p.slug)).sort().join('|');
+          if (seenFilterSets.has(sig)) continue;
+          seenFilterSets.add(sig);
+
+          const latestDate = facet.items.reduce((latest, p) => {
+            const d = p.updatedAt || p.publishedAt;
+            if (!d) return latest;
+            const ts = new Date(d).getTime();
+            return ts > latest ? ts : latest;
+          }, 0);
+
+          addEntry({
+            path: `/providers?${facet.qs}`,
+            lastmod: latestDate ? new Date(latestDate) : null,
+            changefreq: 'weekly',
+            priority: '0.75',
+          });
+          filteredAdded++;
+        }
       }
 
       let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';

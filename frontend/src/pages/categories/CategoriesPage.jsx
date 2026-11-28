@@ -1,21 +1,35 @@
 import React from 'react';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
-import SectionHeading from '../../components/common/SectionHeading.jsx';
 import CategoryCard from '../../components/marketplace/CategoryCard.jsx';
 import { useCategories } from '../../hooks/useCategories.js';
-import { buildBreadcrumbSchema } from '../../utils/seo.js';
-import { ShieldCheck, Sparkles } from 'lucide-react';
+import { buildBreadcrumbSchema, buildCanonical, buildCollectionPageSchema } from '../../utils/seo.js';
+import { ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export default function CategoriesPage() {
   const { categories } = useCategories();
 
+  const description =
+    'Explore verified service categories across Home & Construction, Events & Lifestyle, Business & Property, Digital & Professional, and Education on Dealsathi.';
+  const canonicalUrl = buildCanonical('/categories');
+
   usePageMeta({
     title: 'Marketplace Service Categories — Dealsathi',
-    description: 'Explore verified service categories across Home & Construction, Events & Lifestyle, Business & Property, Digital & Professional, and Education on Dealsathi.',
-    canonical: 'https://dealsathi.in/categories',
-    jsonLd: buildBreadcrumbSchema([{ name: 'Categories', path: '/categories' }]),
+    description,
+    canonical: canonicalUrl,
+    jsonLd: [
+      buildBreadcrumbSchema([{ name: 'Categories', path: '/categories' }]),
+      buildCollectionPageSchema({
+        name: 'Dealsathi Marketplace Categories',
+        description,
+        url: canonicalUrl,
+        items: categories.map((c) => ({
+          name: c.name,
+          url: buildCanonical(`/categories/${c.slug}`),
+        })),
+      }),
+    ],
   });
 
   return (

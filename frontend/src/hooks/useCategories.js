@@ -1,13 +1,21 @@
 import { useState, useEffect, useCallback } from 'react';
 import categoryService from '../services/categoryService.js';
+import { useSsrData } from '../context/SsrDataContext.jsx';
 
 /**
  * React hook providing the 5 canonical Dealsathi categories and their live active subcategories.
- * Initializes synchronously from cache/seed so there is zero layout shift,
- * then synchronizes with the backend API.
+ * Initializes synchronously from SSR payload or cache/seed so there is zero layout shift
+ * and zero hydration mismatch, then synchronizes with the backend API when needed.
  */
 export function useCategories() {
-  const [categories, setCategories] = useState(() => categoryService.getCachedCategories());
+  const ssr = useSsrData();
+  const hasSsrCategories = Array.isArray(ssr?.categories) && ssr.categories.length > 0;
+
+  const [categories, setCategories] = useState(() =>
+    hasSsrCategories
+      ? categoryService.primeCache(ssr.categories)
+      : categoryService.getCachedCategories()
+  );
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
@@ -18,6 +26,14 @@ export function useCategories() {
         setCategories(updated);
       }
     });
+
+    if (hasSsrCategories) {
+      categoryService.primeCache(ssr.categories);
+      return () => {
+        isMounted = false;
+        unsubscribe();
+      };
+    }
 
     setIsLoading(true);
     categoryService
@@ -37,7 +53,7 @@ export function useCategories() {
       isMounted = false;
       unsubscribe();
     };
-  }, []);
+  }, [hasSsrCategories, ssr]);
 
   const getCategoryBySlug = useCallback(
     (slug) => {

@@ -207,16 +207,23 @@ export const blogController = {
     try {
       const isDbConnected = mongoose.connection.readyState === 1;
       let categories = [];
+      let dbQueryFailed = false;
 
       if (isDbConnected) {
         try {
           categories = await Blog.distinct('category', { status: 'published', isDeleted: { $ne: true } });
         } catch (dbErr) {
-          logger.warn('Failed distinct category query, using fallback', { error: dbErr.message });
+          dbQueryFailed = true;
+          logger.error('Failed distinct category query', { error: dbErr.message });
         }
       }
 
-      if (!categories || categories.length === 0) {
+      if (dbQueryFailed) {
+        res.setHeader('Cache-Control', 'no-store');
+        return errorResponse(res, 'Editorial categories temporarily unavailable.', 503);
+      }
+
+      if (!isDbConnected && (!categories || categories.length === 0)) {
         categories = [...new Set(defaultBlogs.map((b) => b.category))];
       }
 
@@ -238,21 +245,30 @@ export const blogController = {
 
       const isDbConnected = mongoose.connection.readyState === 1;
       let blog = null;
+      let dbQueryFailed = false;
 
       if (isDbConnected) {
         try {
           // Strictly published non-deleted articles only
           blog = await Blog.findOne({ slug: cleanSlug, status: 'published', isDeleted: { $ne: true } }).lean();
         } catch (dbErr) {
-          logger.warn('Failed querying article by slug in MongoDB', { slug: cleanSlug, error: dbErr.message });
+          dbQueryFailed = true;
+          logger.error('Failed querying article by slug in MongoDB', { slug: cleanSlug, error: dbErr.message });
         }
       }
 
-      if (!blog) {
+      if (dbQueryFailed) {
+        res.setHeader('Cache-Control', 'no-store');
+        return errorResponse(res, 'Editorial database temporarily unavailable. Please retry shortly.', 503);
+      }
+
+      // Never fall back to defaultBlogs when MongoDB is connected — preserves unpublication & archival guarantees.
+      if (!isDbConnected && !blog) {
         blog = defaultBlogs.find((b) => b.slug === cleanSlug && b.status === 'published');
       }
 
       if (!blog) {
+        res.setHeader('Cache-Control', 'no-store');
         return errorResponse(res, `Editorial article with slug "${cleanSlug}" was not found or is unpublished.`, 404);
       }
 
@@ -270,11 +286,11 @@ export const blogController = {
             .limit(3)
             .lean();
         } catch (relErr) {
-          // silent fallback
+          // non-fatal related articles lookup
         }
       }
 
-      if (related.length === 0) {
+      if (!isDbConnected && related.length === 0) {
         related = defaultBlogs
           .filter((b) => b.category === blog.category && b.slug !== blog.slug && b.status === 'published')
           .slice(0, 3);

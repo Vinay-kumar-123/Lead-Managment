@@ -5,24 +5,25 @@ import LoadingSpinner from '../components/common/LoadingSpinner.jsx';
 import ProtectedRoute from '../components/admin/ProtectedRoute.jsx';
 import ProviderProtectedRoute from '../components/provider/ProviderProtectedRoute.jsx';
 
-// Lazy-loaded public page bundles
-const HomePage = lazy(() => import('../pages/home/HomePage.jsx'));
-const CategoriesPage = lazy(() => import('../pages/categories/CategoriesPage.jsx'));
-const CategoryDetailPage = lazy(() => import('../pages/categories/CategoryDetailPage.jsx'));
-const ServiceDetailPage = lazy(() => import('../pages/services/ServiceDetailPage.jsx'));
-const ProvidersPage = lazy(() => import('../pages/providers/ProvidersPage.jsx'));
-const ProviderProfilePage = lazy(() => import('../pages/providers/ProviderProfilePage.jsx'));
-const GetQuotePage = lazy(() => import('../pages/enquiries/GetQuotePage.jsx'));
-const BecomePartnerPage = lazy(() => import('../pages/partners/BecomePartnerPage.jsx'));
-const BlogListPage = lazy(() => import('../pages/blog/BlogListPage.jsx'));
-const BlogDetailPage = lazy(() => import('../pages/blog/BlogDetailPage.jsx'));
-const AboutPage = lazy(() => import('../pages/about/AboutPage.jsx'));
-const ContactPage = lazy(() => import('../pages/contact/ContactPage.jsx'));
-const PrivacyPolicyPage = lazy(() => import('../pages/legal/PrivacyPolicyPage.jsx'));
-const TermsPage = lazy(() => import('../pages/legal/TermsPage.jsx'));
-const NotFoundPage = lazy(() => import('../pages/NotFoundPage.jsx'));
+// Eager public marketplace bundles (eliminates SSR Suspense streaming markers & hydration mismatches)
+import HomePage from '../pages/home/HomePage.jsx';
+import CategoriesPage from '../pages/categories/CategoriesPage.jsx';
+import CategoryDetailPage from '../pages/categories/CategoryDetailPage.jsx';
+import ServicesPage from '../pages/services/ServicesPage.jsx';
+import ServiceDetailPage from '../pages/services/ServiceDetailPage.jsx';
+import ProvidersPage from '../pages/providers/ProvidersPage.jsx';
+import ProviderProfilePage from '../pages/providers/ProviderProfilePage.jsx';
+import GetQuotePage from '../pages/enquiries/GetQuotePage.jsx';
+import BecomePartnerPage from '../pages/partners/BecomePartnerPage.jsx';
+import BlogListPage from '../pages/blog/BlogListPage.jsx';
+import BlogDetailPage from '../pages/blog/BlogDetailPage.jsx';
+import AboutPage from '../pages/about/AboutPage.jsx';
+import ContactPage from '../pages/contact/ContactPage.jsx';
+import PrivacyPolicyPage from '../pages/legal/PrivacyPolicyPage.jsx';
+import TermsPage from '../pages/legal/TermsPage.jsx';
+import NotFoundPage from '../pages/NotFoundPage.jsx';
 
-// Lazy-loaded Admin Portal bundles
+// Lazy-loaded Admin Portal bundles (wrapped individually in Suspense so public routes have zero Suspense boundaries)
 const AdminLoginPage = lazy(() => import('../pages/admin/AdminLoginPage.jsx'));
 const AdminDashboardPage = lazy(() => import('../pages/admin/AdminDashboardPage.jsx'));
 const AdminEnquiriesPage = lazy(() => import('../pages/admin/AdminEnquiriesPage.jsx'));
@@ -48,6 +49,10 @@ function PageFallback() {
   );
 }
 
+function LazyPortalRoute({ children }) {
+  return <Suspense fallback={<PageFallback />}>{children}</Suspense>;
+}
+
 // Wrapper for public marketplace pages with standard customer Navbar and Footer
 function PublicLayoutWrapper() {
   return (
@@ -59,152 +64,188 @@ function PublicLayoutWrapper() {
 
 export default function AppRoutes() {
   return (
-    <Suspense fallback={<PageFallback />}>
-      <Routes>
-        {/* Public Marketplace Layout Routes */}
-        <Route element={<PublicLayoutWrapper />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/categories" element={<CategoriesPage />} />
-          <Route path="/categories/:slug" element={<CategoryDetailPage />} />
-          <Route path="/services/:slug" element={<ServiceDetailPage />} />
-          <Route path="/providers" element={<ProvidersPage />} />
-          <Route path="/providers/:slug" element={<ProviderProfilePage />} />
-          <Route path="/get-quote" element={<GetQuotePage />} />
-          <Route path="/become-a-partner" element={<BecomePartnerPage />} />
-          <Route path="/blog" element={<BlogListPage />} />
-          <Route path="/blog/:slug" element={<BlogDetailPage />} />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/contact" element={<ContactPage />} />
-          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-          <Route path="/terms" element={<TermsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
+    <Routes>
+      {/* Public Marketplace Layout Routes */}
+      <Route element={<PublicLayoutWrapper />}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/categories" element={<CategoriesPage />} />
+        <Route path="/categories/:slug" element={<CategoryDetailPage />} />
+        <Route path="/services" element={<ServicesPage />} />
+        <Route path="/services/:slug" element={<ServiceDetailPage />} />
+        <Route path="/providers" element={<ProvidersPage />} />
+        <Route path="/providers/:slug" element={<ProviderProfilePage />} />
+        <Route path="/get-quote" element={<GetQuotePage />} />
+        <Route path="/become-a-partner" element={<BecomePartnerPage />} />
+        <Route path="/blog" element={<BlogListPage />} />
+        <Route path="/blog/:slug" element={<BlogDetailPage />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/contact" element={<ContactPage />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
 
-        {/* Standalone Admin Portal Routes (No customer Navbar/Footer) */}
-        <Route path="/admin/login" element={<AdminLoginPage />} />
-        <Route
-          path="/admin"
-          element={
+      {/* Standalone Admin Portal Routes (No customer Navbar/Footer) */}
+      <Route
+        path="/admin/login"
+        element={
+          <LazyPortalRoute>
+            <AdminLoginPage />
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminDashboardPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/enquiries"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/enquiries"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminEnquiriesPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/applications"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/applications"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminApplicationsPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/applications/:id"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/applications/:id"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminApplicationDetailPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/providers"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/providers"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminProvidersPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/providers/:id"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/providers/:id"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminProviderEditPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/services"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/services"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminServicesPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/categories"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/categories"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminCategoriesPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/blogs"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/blogs"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminBlogsPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/blogs/new"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/blogs/new"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminBlogEditorPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/blogs/:id"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/blogs/:id"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminBlogEditorPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/activity-logs"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/activity-logs"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminActivityLogsPage />
             </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/admin/settings"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/admin/settings"
+        element={
+          <LazyPortalRoute>
             <ProtectedRoute>
               <AdminSettingsPage />
             </ProtectedRoute>
-          }
-        />
+          </LazyPortalRoute>
+        }
+      />
 
-        {/* Standalone Provider Portal Routes (No customer Navbar/Footer) */}
-        <Route
-          path="/provider"
-          element={
+      {/* Standalone Provider Portal Routes (No customer Navbar/Footer) */}
+      <Route
+        path="/provider"
+        element={
+          <LazyPortalRoute>
             <ProviderProtectedRoute>
               <ProviderDashboardPage />
             </ProviderProtectedRoute>
-          }
-        />
-        <Route
-          path="/provider/dashboard"
-          element={
+          </LazyPortalRoute>
+        }
+      />
+      <Route
+        path="/provider/dashboard"
+        element={
+          <LazyPortalRoute>
             <ProviderProtectedRoute>
               <ProviderDashboardPage />
             </ProviderProtectedRoute>
-          }
-        />
-      </Routes>
-    </Suspense>
+          </LazyPortalRoute>
+        }
+      />
+    </Routes>
   );
 }

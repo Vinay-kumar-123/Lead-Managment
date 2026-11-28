@@ -1,15 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { usePageSsr } from '../../context/SsrDataContext.jsx';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import blogService from '../../services/blogService.js';
 import { getServiceBySlug } from '../../data/services.js';
+import { renderMarkdownContent } from '../../utils/markdown.js';
 import { buildBreadcrumbSchema, resolveAbsoluteImageUrl } from '../../utils/seo.js';
 import {
   Clock,
-  Calendar,
   Share2,
   ArrowRight,
   BookOpen,
@@ -18,15 +19,28 @@ import {
   FileQuestion,
   AlertCircle,
   RotateCcw,
-  Layers,
-  ArrowLeft
+  ArrowLeft,
 } from 'lucide-react';
 
 export default function BlogDetailPage() {
   const { slug } = useParams();
+  const normalizedSlug = String(slug || '').toLowerCase();
 
-  const [article, setArticle] = useState(null);
-  const [status, setStatus] = useState('loading'); // 'loading' | 'success' | 'not_found' | 'error'
+  const { page: ssrPage, isMatched: ssrMatched } = usePageSsr(
+    'blog_detail',
+    (_data, page) => String(page.slug || '').toLowerCase() === normalizedSlug
+  );
+  const consumedSsrSlugRef = useRef(ssrMatched ? normalizedSlug : null);
+
+  const [article, setArticle] = useState(() =>
+    ssrMatched && ssrPage.status === 'success' ? ssrPage.article || null : null
+  );
+  const [status, setStatus] = useState(() => {
+    if (!ssrMatched) return 'loading';
+    if (ssrPage.status === 'not_found') return 'not_found';
+    if (ssrPage.status === 'error') return 'error';
+    return ssrPage.article ? 'success' : 'not_found';
+  }); // 'loading' | 'success' | 'not_found' | 'error'
   const [retryNonce, setRetryNonce] = useState(0);
   const [copied, setCopied] = useState(false);
 
@@ -104,6 +118,16 @@ export default function BlogDetailPage() {
   });
 
   useEffect(() => {
+    if (
+      retryNonce === 0 &&
+      consumedSsrSlugRef.current === normalizedSlug &&
+      ssrMatched &&
+      ssrPage
+    ) {
+      return;
+    }
+    consumedSsrSlugRef.current = null;
+
     const controller = new AbortController();
     let isMounted = true;
 
@@ -138,7 +162,7 @@ export default function BlogDetailPage() {
       isMounted = false;
       controller.abort();
     };
-  }, [slug, retryNonce]);
+  }, [slug, normalizedSlug, retryNonce, ssrMatched, ssrPage]);
 
   const handleShare = () => {
     if (navigator.clipboard) {
@@ -200,68 +224,7 @@ export default function BlogDetailPage() {
     ? getServiceBySlug(article.relatedServiceSlug)
     : null;
 
-  // Markdown-like text segment formatter (handles bold, italic, and paragraphs)
-  const formatInlineText = (text) => {
-    if (!text) return text;
-    const parts = text.split(/(\*\*[^*]+\*\*)/g);
-    return parts.map((part, i) => {
-      if (part.startsWith('**') && part.endsWith('**')) {
-        return <strong key={i} className="font-bold text-primary">{part.slice(2, -2)}</strong>;
-      }
-      return part;
-    });
-  };
-
-  // Simple Markdown content renderer for clean readability
-  const renderFormattedContent = (rawText) => {
-    if (!rawText) return null;
-
-    const sections = rawText.split('\n\n');
-    return sections.map((para, idx) => {
-      if (para.startsWith('### ')) {
-        return (
-          <h2 key={idx} className="text-xl sm:text-2xl font-bold text-primary mt-8 mb-4">
-            {formatInlineText(para.replace('### ', ''))}
-          </h2>
-        );
-      }
-      if (para.startsWith('## ')) {
-        return (
-          <h2 key={idx} className="text-2xl sm:text-3xl font-extrabold text-primary mt-10 mb-4">
-            {formatInlineText(para.replace('## ', ''))}
-          </h2>
-        );
-      }
-      if (para.startsWith('---')) {
-        return <hr key={idx} className="my-8 border-border/80" />;
-      }
-      if (para.startsWith('- ')) {
-        const items = para.split('\n').filter((l) => l.startsWith('- '));
-        return (
-          <ul key={idx} className="list-disc list-inside space-y-2 text-text-primary text-sm sm:text-base leading-relaxed my-4 pl-2">
-            {items.map((item, itemIdx) => (
-              <li key={itemIdx}>{formatInlineText(item.replace('- ', ''))}</li>
-            ))}
-          </ul>
-        );
-      }
-      if (/^\d+\.\s/.test(para)) {
-        const items = para.split('\n').filter((l) => /^\d+\.\s/.test(l));
-        return (
-          <ol key={idx} className="list-decimal list-inside space-y-2 text-text-primary text-sm sm:text-base leading-relaxed my-4 pl-2">
-            {items.map((item, itemIdx) => (
-              <li key={itemIdx}>{formatInlineText(item.replace(/^\d+\.\s/, ''))}</li>
-            ))}
-          </ol>
-        );
-      }
-      return (
-        <p key={idx} className="text-text-primary text-sm sm:text-base leading-relaxed mb-4">
-          {formatInlineText(para)}
-        </p>
-      );
-    });
-  };
+  const renderFormattedContent = (rawText) => renderMarkdownContent(rawText);
 
   return (
     <div className="bg-background min-h-screen">

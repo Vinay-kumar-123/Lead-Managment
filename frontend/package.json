@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/prerender.mjs",
+    "build": "vite build && node scripts/prerender.mjs && node scripts/build-ssr.mjs",
+    "build:ssr": "node scripts/build-ssr.mjs",
+    "verify:ssr": "node scripts/verify-ssr-parity.mjs --require-dist",
     "preview": "vite preview",
     "test:seo": "node scripts/verify-prerender.mjs",
     "test:reliability": "node scripts/verify-api-reliability.mjs"

@@ -736,9 +736,11 @@ export const categoryService = {
   /**
    * Public API: Returns the 5 active main categories with their active subcategories.
    */
-  async getPublicCategories() {
+  async getPublicCategories({ readOnly = false } = {}) {
     if (isDbActive()) {
-      await this.ensureCanonicalCategories();
+      if (!readOnly) {
+        await this.ensureCanonicalCategories();
+      }
       const [mains, subs] = await Promise.all([
         Category.find({ isMain: true, isActive: true, isDeleted: { $ne: true } }).sort({ displayOrder: 1 }).lean(),
         Category.find({ isMain: false, isActive: true, isDeleted: { $ne: true } }).sort({ displayOrder: 1, name: 1 }).lean(),

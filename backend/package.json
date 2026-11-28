@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "node --watch server.js",
     "start": "node server.js",
+    "check:ssr": "node ../frontend/scripts/verify-ssr-parity.mjs --artifact-only",
     "bootstrap:admin": "node src/scripts/bootstrapAdmin.js",
     "test:server": "node test-server.js",
     "test": "node test-production-upgrade.cjs",

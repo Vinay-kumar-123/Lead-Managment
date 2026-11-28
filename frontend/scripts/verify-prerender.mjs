@@ -469,7 +469,7 @@ async function runTests() {
     // 6. Query parameters & query-dependent hydration behavior
     for (const qCase of [
       { path: '/?utm_source=audit', expectedCanon: 'https://dealsathi.in/' },
-      { path: '/providers?category=home-construction', expectedCanon: 'https://dealsathi.in/providers' },
+      { path: '/providers?search=architect', expectedCanon: 'https://dealsathi.in/providers' },
       {
         path: '/get-quote?service=Interior%20Design&category=home-construction',
         expectedCanon: 'https://dealsathi.in/get-quote',

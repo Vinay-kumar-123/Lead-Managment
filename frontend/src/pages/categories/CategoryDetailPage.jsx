@@ -1,14 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
 import { useCategories } from '../../hooks/useCategories.js';
+import { usePageSsr } from '../../context/SsrDataContext.jsx';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import ServiceCard from '../../components/marketplace/ServiceCard.jsx';
 import ProviderCard from '../../components/marketplace/ProviderCard.jsx';
 import { getServicesByCategory } from '../../data/services.js';
 import providerService from '../../services/providerService.js';
-import { buildBreadcrumbSchema } from '../../utils/seo.js';
+import { buildBreadcrumbSchema, buildCanonical, buildCollectionPageSchema } from '../../utils/seo.js';
 import {
   Home,
   Camera,
@@ -18,8 +19,7 @@ import {
   Layers,
   ArrowRight,
   ShieldAlert,
-  HelpCircle,
-  FolderOpen
+  FolderOpen,
 } from 'lucide-react';
 
 const iconMap = {
@@ -33,12 +33,32 @@ const iconMap = {
 
 export default function CategoryDetailPage() {
   const { slug } = useParams();
+  const normalizedSlug = String(slug || '').toLowerCase();
   const { getCategoryBySlug } = useCategories();
-  const category = getCategoryBySlug(slug);
+  const { page: ssrPage, isMatched: ssrMatched } = usePageSsr(
+    'category_detail',
+    (_data, page) => String(page.slug || '').toLowerCase() === normalizedSlug
+  );
+  const consumedSsrSlugRef = useRef(ssrMatched ? normalizedSlug : null);
 
-  const [categoryProviders, setCategoryProviders] = useState([]);
+  const category =
+    (ssrMatched && ssrPage?.status === 'success' ? ssrPage.category : null) ||
+    (ssrMatched && ssrPage?.status === 'not_found' ? null : getCategoryBySlug(slug));
+
+  const [categoryProviders, setCategoryProviders] = useState(() =>
+    ssrMatched && Array.isArray(ssrPage?.providers) ? ssrPage.providers : []
+  );
 
   useEffect(() => {
+    if (
+      consumedSsrSlugRef.current === normalizedSlug &&
+      ssrMatched &&
+      ssrPage
+    ) {
+      return;
+    }
+    consumedSsrSlugRef.current = null;
+
     if (!category) {
       setCategoryProviders([]);
       return;
@@ -58,25 +78,40 @@ export default function CategoryDetailPage() {
     return () => {
       isMounted = false;
     };
-  }, [category?.slug]);
+  }, [category?.slug, normalizedSlug, ssrMatched, ssrPage]);
 
   const categoryTitle = category
     ? category.metaTitle ||
       `${/\bservices$/i.test(category.name) ? category.name : `${category.name} Services`} — Dealsathi`
     : 'Category Not Found — Dealsathi';
 
+  const categoryDesc = category
+    ? category.metaDescription || category.description
+    : 'The requested category does not exist in the Dealsathi marketplace directory.';
+
+  const canonicalUrl = category ? buildCanonical(`/categories/${category.slug}`) : null;
+
   usePageMeta({
     title: categoryTitle,
-    description: category
-      ? category.metaDescription || category.description
-      : 'The requested category does not exist in the Dealsathi marketplace directory.',
-    canonical: category ? `https://dealsathi.in/categories/${category.slug}` : null,
+    description: categoryDesc,
+    canonical: canonicalUrl,
     robots: category ? null : 'noindex, nofollow',
     jsonLd: category
-      ? buildBreadcrumbSchema([
-          { name: 'Categories', path: '/categories' },
-          { name: category.name, path: `/categories/${category.slug}` },
-        ])
+      ? [
+          buildBreadcrumbSchema([
+            { name: 'Categories', path: '/categories' },
+            { name: category.name, path: `/categories/${category.slug}` },
+          ]),
+          buildCollectionPageSchema({
+            name: `${category.name} Providers & Services`,
+            description: categoryDesc,
+            url: canonicalUrl,
+            items: categoryProviders.slice(0, 12).map((p) => ({
+              name: p.businessName,
+              url: buildCanonical(`/providers/${p.slug}`),
+            })),
+          }),
+        ]
       : null,
   });
 
@@ -258,7 +293,10 @@ export default function CategoryDetailPage() {
           {categoryProviders.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {categoryProviders.map((provider) => (
-                <ProviderCard key={provider.id} provider={provider} />
+                <ProviderCard
+                  key={provider._id || provider.id || provider.slug}
+                  provider={provider}
+                />
               ))}
             </div>
           ) : (
