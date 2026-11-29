@@ -74,6 +74,11 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link to="/services" className="text-blue-100/80 hover:text-accent-400 transition-colors block py-0.5">
+                  Curated Services
+                </Link>
+              </li>
+              <li>
                 <Link to="/providers" className="text-blue-100/80 hover:text-accent-400 transition-colors block py-0.5">
                   Find Providers
                 </Link>

@@ -26,6 +26,7 @@ export const PRERENDER_ROUTES = [
   '/categories/business-property',
   '/categories/digital-professional',
   '/categories/education-career',
+  '/services',
   '/services/interior-design',
   '/services/home-renovation',
   '/services/wedding-planning',

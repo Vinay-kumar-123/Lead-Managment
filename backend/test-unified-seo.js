@@ -8,6 +8,7 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,7 @@ import seoShellService, {
   _expireShellCacheForTest,
 } from './src/services/seoShellService.js';
 import { assembleSsrDocument } from './src/services/seoRenderService.js';
+import { computeFrontendBuildSignature } from '../frontend/scripts/build-signature.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -473,6 +475,8 @@ async function run() {
       metaTitle: `Residential Interior Planning Part ${i} — Dealsathi`,
       metaDescription: `Structured planning framework #${i} across India.`,
       author: { name: 'Dealsathi Editorial', role: 'Architecture Lead' },
+      deletedBy: i === 1 ? 'INTERNAL_ADMIN_SHOULD_NOT_LEAK' : '',
+      deleteReason: i === 1 ? 'INTERNAL_REASON_SHOULD_NOT_LEAK' : '',
     });
   }
   blogsStore.push(
@@ -1306,6 +1310,114 @@ async function run() {
         !String(p503.headers['cache-control']).includes('no-store')
       ) {
         return `Unexpected /seo-probe/status-503 (${p503.status})`;
+      }
+      return true;
+    });
+
+    console.log('\n── 5. Audit Hardening & Build Signature Cross-OS Determinism ──');
+
+    await assertTest('SSR /blog & /blog/:slug strip moderation metadata, /providers dev-sample emits noindex, and /services matches catalog cleanly', async () => {
+      const blogListRes = await makeRequest(baseUrl, '/blog');
+      const blogDetailRes = await makeRequest(baseUrl, '/blog/residential-interior-planning-1');
+      for (const forbidden of ['INTERNAL_ADMIN_SHOULD_NOT_LEAK', 'INTERNAL_REASON_SHOULD_NOT_LEAK']) {
+        if (blogListRes.body.includes(forbidden) || blogDetailRes.body.includes(forbidden)) {
+          return `Blog SSR leaked internal moderation field: ${forbidden}`;
+        }
+      }
+
+      const sampleProvRes = await makeRequest(baseUrl, '/providers/sample-placeholder-co');
+      if (sampleProvRes.status !== 200) return `Expected 200 for sample-placeholder-co, got ${sampleProvRes.status}`;
+      if (!sampleProvRes.body.includes('<meta name="robots" content="noindex, nofollow" />')) {
+        return 'Expected noindex, nofollow on isDevSample provider profile';
+      }
+      if (!String(sampleProvRes.headers['cache-control']).includes('no-store')) {
+        return `Expected no-store on isDevSample provider profile, got ${sampleProvRes.headers['cache-control']}`;
+      }
+      const sampleLds = extractJsonLdArray(sampleProvRes.body);
+      if (sampleLds.some((s) => s['@type'] === 'LocalBusiness')) {
+        return 'LocalBusiness JSON-LD must not be emitted for isDevSample provider';
+      }
+
+      const servicesRes = await makeRequest(baseUrl, '/services');
+      if (servicesRes.status !== 200) return `Expected 200 for /services, got ${servicesRes.status}`;
+      const servicesHeadAndDom = servicesRes.body.split('<script id="__DEALSATHI_SSR_DATA__"')[0];
+      if (/CA consulting|coaching/i.test(servicesHeadAndDom)) {
+        return 'Found unbacked service wording (CA consulting / coaching) in /services head/DOM';
+      }
+      if (!servicesHeadAndDom.includes('interior design, home renovation, wedding planning, and website development on Dealsathi.')) {
+        return 'Missing updated accurate curated services description on /services';
+      }
+      if (!servicesHeadAndDom.includes('href="/services"')) {
+        return 'Missing Footer crawlable href="/services" link';
+      }
+      return true;
+    });
+
+    await assertTest('Build signature is deterministic across repeated runs, CRLF/LF (incl. _redirects), and lockfile churn', async () => {
+      const frontendRoot = path.resolve(__dirname, '../frontend');
+      const sig1 = computeFrontendBuildSignature(frontendRoot);
+      const sig2 = computeFrontendBuildSignature(frontendRoot);
+      if (sig1.buildId !== sig2.buildId || sig1.buildId !== manifest.buildId) {
+        return `Repeated buildId mismatch: ${sig1.buildId} vs ${sig2.buildId} vs manifest=${manifest.buildId}`;
+      }
+
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dealsathi-sig-'));
+      try {
+        fs.cpSync(frontendRoot, tmpDir, {
+          recursive: true,
+          filter: (src) => {
+            const name = path.basename(src);
+            return name !== 'node_modules' && name !== 'dist';
+          },
+        });
+
+        const baseTmpSig = computeFrontendBuildSignature(tmpDir);
+        if (baseTmpSig.buildId !== sig1.buildId) {
+          return `Copied frontend tree signature drifted: ${baseTmpSig.buildId} vs ${sig1.buildId}`;
+        }
+
+        // 1. Simulate Windows CRLF checkout on extensionless _redirects & src/App.jsx
+        const redirectsPath = path.join(tmpDir, 'public', '_redirects');
+        fs.writeFileSync(
+          redirectsPath,
+          fs.readFileSync(redirectsPath, 'utf8').replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'),
+          'utf8'
+        );
+        const appPath = path.join(tmpDir, 'src', 'App.jsx');
+        fs.writeFileSync(
+          appPath,
+          fs.readFileSync(appPath, 'utf8').replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'),
+          'utf8'
+        );
+        const crlfSig = computeFrontendBuildSignature(tmpDir);
+        if (crlfSig.buildId !== sig1.buildId) {
+          return `CRLF conversion on _redirects/src changed buildId: ${crlfSig.buildId} vs ${sig1.buildId}`;
+        }
+
+        // 2. Simulate Render `npm install` touching package-lock formatting & devDependency playwright
+        const lockPath = path.join(tmpDir, 'package-lock.json');
+        const lockJson = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+        if (lockJson.packages?.['node_modules/playwright']) {
+          lockJson.packages['node_modules/playwright'].version = '9.99.0-simulated';
+        }
+        lockJson.simulatedNpmMetadata = true;
+        fs.writeFileSync(lockPath, `${JSON.stringify(lockJson, null, 4)}\r\n`, 'utf8');
+        const lockChurnSig = computeFrontendBuildSignature(tmpDir);
+        if (lockChurnSig.buildId !== sig1.buildId) {
+          return `Lockfile devDep/format churn altered buildId: ${lockChurnSig.buildId} vs ${sig1.buildId}`;
+        }
+
+        // 3. Real runtime dependency change (`react`) MUST change buildId
+        if (lockJson.packages?.['node_modules/react']) {
+          lockJson.packages['node_modules/react'].version = '19.99.0-simulated';
+          fs.writeFileSync(lockPath, JSON.stringify(lockJson, null, 2), 'utf8');
+          const runtimeBumpSig = computeFrontendBuildSignature(tmpDir);
+          if (runtimeBumpSig.buildId === sig1.buildId) {
+            return 'Upgrading runtime dependency (react) failed to invalidate buildId';
+          }
+        }
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
       }
       return true;
     });

@@ -92,6 +92,12 @@ export default function ProviderProfilePage() {
     };
   }, [slug, normalizedSlug, retryNonce, ssrMatched, ssrPage]);
 
+  const categoryDisplay = provider?.categoryName || provider?.category || 'Verified Service';
+  const locationDisplay =
+    provider?.location ||
+    [provider?.city, provider?.state].filter(Boolean).join(', ') ||
+    'India';
+
   const providerSchemas = provider
     ? [
         buildBreadcrumbSchema([
@@ -104,19 +110,21 @@ export default function ProviderProfilePage() {
 
   usePageMeta({
     title: provider
-      ? `${provider.businessName} — Dealsathi Partner Profile`
+      ? provider.metaTitle || `${provider.businessName} — Dealsathi Partner Profile`
       : isLoading
       ? 'Loading Provider Profile — Dealsathi'
       : notFound
       ? 'Provider Not Found — Dealsathi'
       : 'Provider Profile Temporarily Unavailable — Dealsathi',
     description: provider
-      ? provider.metaDescription || provider.description
+      ? provider.metaDescription ||
+        provider.description ||
+        `${provider.businessName} — Verified ${categoryDisplay} in ${locationDisplay} on Dealsathi.`
       : notFound
       ? 'The requested provider profile does not exist in the Dealsathi directory.'
       : 'Unable to load this provider profile right now. Please try again shortly.',
     canonical: provider ? `https://dealsathi.in/providers/${provider.slug}` : null,
-    robots: notFound ? 'noindex, nofollow' : null,
+    robots: notFound || provider?.isDevSample ? 'noindex, nofollow' : null,
     jsonLd: providerSchemas,
   });
 
@@ -178,9 +186,6 @@ export default function ProviderProfilePage() {
       .join('');
   };
 
-  const categoryDisplay = provider.categoryName || provider.category || 'Verified Service';
-  const locationDisplay =
-    provider.location || [provider.city, provider.state].filter(Boolean).join(', ') || 'India';
   const servicesList =
     (provider.servicesOffered && provider.servicesOffered.length > 0
       ? provider.servicesOffered

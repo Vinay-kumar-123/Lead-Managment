@@ -1,12 +1,30 @@
 {
-  "buildId": "a050e1d9570f3510",
+  "buildId": "208a16a635f4b636",
   "algorithm": "sha256-16",
   "sourceInputCount": 96,
+  "sourceCounts": {
+    "root": 8,
+    "src": 80,
+    "public": 7,
+    "virtual": 1
+  },
+  "dependencyInputs": {
+    "@vitejs/plugin-react": "4.7.0",
+    "autoprefixer": "10.6.2",
+    "lucide-react": "1.72.0",
+    "postcss": "8.5.32",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-helmet-async": "3.1.0",
+    "react-router-dom": "7.18.5",
+    "tailwindcss": "3.4.19",
+    "vite": "6.4.6"
+  },
   "ssrEntry": "backend/ssr/entry-ssr.cjs",
-  "ssrBundleBytes": 3029210,
+  "ssrBundleBytes": 3029768,
   "clientAssets": {
     "scripts": [
-      "/assets/index--wy1aIlH.js"
+      "/assets/index-BuFcTaqX.js"
     ],
     "stylesheets": [
       "/assets/index-BvKjL_Vr.css"

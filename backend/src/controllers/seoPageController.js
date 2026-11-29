@@ -163,7 +163,7 @@ export const seoPageController = {
       try {
         [articles, total, blogCategories] = await Promise.all([
           Blog.find(query)
-            .select('-content')
+            .select('-content -deletedAt -deletedBy -deleteReason -__v')
             .sort({ publishedAt: -1 })
             .skip((page - 1) * limit)
             .limit(limit)
@@ -222,7 +222,9 @@ export const seoPageController = {
           slug: cleanSlug,
           status: 'published',
           isDeleted: { $ne: true },
-        }).lean();
+        })
+          .select('-deletedAt -deletedBy -deleteReason -__v')
+          .lean();
       } catch (dbErr) {
         logger.error('SSR blog detail DB query failed', { slug: cleanSlug, error: dbErr.message });
         return sendUnavailableHtml(res);
@@ -485,7 +487,7 @@ export const seoPageController = {
       return sendSsrHtml(res, {
         statusCode: 200,
         html: rendered.html,
-        cacheControl: INDEXABLE_CACHE_CONTROL,
+        cacheControl: publicProvider.isDevSample ? 'no-store' : INDEXABLE_CACHE_CONTROL,
       });
     } catch (err) {
       return handleSsrError(res, next, err, routeKey);

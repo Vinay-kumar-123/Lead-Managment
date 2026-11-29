@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { build as viteBuild } from 'vite';
-import { computeFrontendBuildSignature } from './build-signature.mjs';
+import { computeFrontendBuildSignature, formatSignatureDiagnostics } from './build-signature.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,6 +47,7 @@ async function run() {
   const signature = computeFrontendBuildSignature(FRONTEND_ROOT);
   fs.mkdirSync(BACKEND_SSR_DIR, { recursive: true });
 
+  console.log(`[build-ssr] Signature (${formatSignatureDiagnostics(signature)})`);
   console.log(`[build-ssr] Compiling self-contained SSR bundle (buildId=${signature.buildId})...`);
 
   await viteBuild({
@@ -118,6 +119,8 @@ async function run() {
     buildId: signature.buildId,
     algorithm: signature.algorithm,
     sourceInputCount: signature.sourceInputCount,
+    sourceCounts: signature.sourceCounts,
+    dependencyInputs: signature.dependencyInputs,
     ssrEntry: `backend/ssr/${SSR_BUNDLE_FILENAME}`,
     ssrBundleBytes: stats.size,
     clientAssets,

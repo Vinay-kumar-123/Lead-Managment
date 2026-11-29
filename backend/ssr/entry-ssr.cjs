@@ -49060,6 +49060,7 @@ function Footer() {
         /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-xs font-bold text-white uppercase tracking-wider mb-4", children: "Explore & Company" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "space-y-2.5 text-sm", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(distExports.Link, { to: "/categories", className: "text-blue-100/80 hover:text-accent-400 transition-colors block py-0.5", children: "All Categories" }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(distExports.Link, { to: "/services", className: "text-blue-100/80 hover:text-accent-400 transition-colors block py-0.5", children: "Curated Services" }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(distExports.Link, { to: "/providers", className: "text-blue-100/80 hover:text-accent-400 transition-colors block py-0.5", children: "Find Providers" }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(distExports.Link, { to: "/get-quote", className: "text-blue-100/80 hover:text-accent-400 transition-colors block py-0.5", children: "Get a Free Quote" }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(distExports.Link, { to: "/become-a-partner", className: "text-blue-100/80 hover:text-accent-400 transition-colors block py-0.5", children: "Become a Partner" }) }),
@@ -51256,7 +51257,7 @@ function ServicesPage() {
     return servicesList.filter((svc) => svc.categorySlug === selectedCategory);
   }, [servicesList, selectedCategory]);
   const canonicalUrl = buildCanonical("/services");
-  const description = "Explore curated Pan-India services across interior design, home renovation, wedding planning, CA consulting, digital marketing, and coaching on Dealsathi.";
+  const description = "Explore curated Pan-India services across interior design, home renovation, wedding planning, and website development on Dealsathi.";
   usePageMeta({
     title: "Curated Marketplace Services — Dealsathi",
     description,
@@ -52353,6 +52354,8 @@ function ProviderProfilePage() {
       controller.abort();
     };
   }, [slug, normalizedSlug, retryNonce, ssrMatched, ssrPage]);
+  const categoryDisplay = (provider == null ? void 0 : provider.categoryName) || (provider == null ? void 0 : provider.category) || "Verified Service";
+  const locationDisplay = (provider == null ? void 0 : provider.location) || [provider == null ? void 0 : provider.city, provider == null ? void 0 : provider.state].filter(Boolean).join(", ") || "India";
   const providerSchemas = provider ? [
     buildBreadcrumbSchema([
       { name: "Providers", path: "/providers" },
@@ -52361,10 +52364,10 @@ function ProviderProfilePage() {
     buildLocalBusinessSchema(provider)
   ].filter(Boolean) : null;
   usePageMeta({
-    title: provider ? `${provider.businessName} — Dealsathi Partner Profile` : isLoading ? "Loading Provider Profile — Dealsathi" : notFound ? "Provider Not Found — Dealsathi" : "Provider Profile Temporarily Unavailable — Dealsathi",
-    description: provider ? provider.metaDescription || provider.description : notFound ? "The requested provider profile does not exist in the Dealsathi directory." : "Unable to load this provider profile right now. Please try again shortly.",
+    title: provider ? provider.metaTitle || `${provider.businessName} — Dealsathi Partner Profile` : isLoading ? "Loading Provider Profile — Dealsathi" : notFound ? "Provider Not Found — Dealsathi" : "Provider Profile Temporarily Unavailable — Dealsathi",
+    description: provider ? provider.metaDescription || provider.description || `${provider.businessName} — Verified ${categoryDisplay} in ${locationDisplay} on Dealsathi.` : notFound ? "The requested provider profile does not exist in the Dealsathi directory." : "Unable to load this provider profile right now. Please try again shortly.",
     canonical: provider ? `https://dealsathi.in/providers/${provider.slug}` : null,
-    robots: notFound ? "noindex, nofollow" : null,
+    robots: notFound || (provider == null ? void 0 : provider.isDevSample) ? "noindex, nofollow" : null,
     jsonLd: providerSchemas
   });
   if (isLoading) {
@@ -52413,8 +52416,6 @@ function ProviderProfilePage() {
     if (!name) return "DS";
     return name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
   };
-  const categoryDisplay = provider.categoryName || provider.category || "Verified Service";
-  const locationDisplay = provider.location || [provider.city, provider.state].filter(Boolean).join(", ") || "India";
   const servicesList = (provider.servicesOffered && provider.servicesOffered.length > 0 ? provider.servicesOffered : provider.services) || [];
   const isVerifiedProvider = provider.verificationStatus === "verified" || provider.verificationStatus === "VERIFIED";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-background min-h-screen", children: [
@@ -56546,7 +56547,7 @@ function AppRoutes() {
 function App({ ssrData = null }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(SsrDataProvider, { value: ssrData, children: /* @__PURE__ */ jsxRuntimeExports.jsx(AuthProvider, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderAuthProvider, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(AppRoutes, {}) }) }) });
 }
-const SSR_BUILD_ID = "a050e1d9570f3510";
+const SSR_BUILD_ID = "208a16a635f4b636";
 function renderSsrRoute(routeUrl, ssrData = null) {
   const seoCollector = { meta: null };
   const helmetContext = {};

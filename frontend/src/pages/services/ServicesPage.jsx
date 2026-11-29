@@ -32,7 +32,7 @@ export default function ServicesPage() {
 
   const canonicalUrl = buildCanonical('/services');
   const description =
-    'Explore curated Pan-India services across interior design, home renovation, wedding planning, CA consulting, digital marketing, and coaching on Dealsathi.';
+    'Explore curated Pan-India services across interior design, home renovation, wedding planning, and website development on Dealsathi.';
 
   usePageMeta({
     title: 'Curated Marketplace Services — Dealsathi',

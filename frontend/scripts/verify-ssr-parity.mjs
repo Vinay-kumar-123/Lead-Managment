@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { computeFrontendBuildSignature } from './build-signature.mjs';
+import { computeFrontendBuildSignature, formatSignatureDiagnostics } from './build-signature.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -107,7 +107,7 @@ function main() {
   }
 
   console.log(
-    `[verify-ssr-parity] OK: buildId=${expected.buildId}, sourceInputs=${expected.sourceInputCount}, smokeHtmlBytes=${smoke.html.length}`
+    `[verify-ssr-parity] OK: ${formatSignatureDiagnostics(expected)}, smokeHtmlBytes=${smoke.html.length}`
   );
 }
 
