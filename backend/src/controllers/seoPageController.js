@@ -158,9 +158,14 @@ export const seoPageController = {
    * GET /blog
    */
   async renderBlogList(req, res, next) {
-    const { routeKey } = parseRouteParts(req);
+    const { pathname, search, routeKey } = parseRouteParts(req);
     try {
       if (!ensureDbConnected(res, routeKey)) return;
+
+      if (pathname.length > 1 && pathname.endsWith('/')) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.redirect(301, `/blog${search}`);
+      }
 
       const rawPage = req.query.page !== undefined ? String(req.query.page).trim() : '';
       let page = 1;
@@ -177,7 +182,7 @@ export const seoPageController = {
       }
 
       const category = String(req.query.category || '').trim();
-      const search = String(req.query.search || '').trim();
+      const searchQuery = String(req.query.search || '').trim();
       const limit = 9;
       const categories = await loadPublicCategoriesOr503(res, routeKey);
       if (!categories) return;
@@ -199,15 +204,20 @@ export const seoPageController = {
             },
           },
         });
-        return sendSsrHtml(res, { statusCode: 404, html: rendered.html, cacheControl: 'no-store' });
+        return sendSsrHtml(res, {
+          statusCode: 404,
+          html: rendered.html,
+          cacheControl: 'no-store',
+          xRobotsTag: 'noindex, nofollow',
+        });
       }
 
       const query = { status: 'published', isDeleted: { $ne: true } };
       if (category) {
         query.category = { $regex: new RegExp(`^${category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
       }
-      if (search) {
-        const cleanSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (searchQuery) {
+        const cleanSearch = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         query.$or = [
           { title: { $regex: cleanSearch, $options: 'i' } },
           { excerpt: { $regex: cleanSearch, $options: 'i' } },
@@ -254,11 +264,12 @@ export const seoPageController = {
         },
       });
 
-      const isIndexable = !outOfRange && !category && !search && articles.length > 0;
+      const isIndexable = !outOfRange && !category && !searchQuery && articles.length > 0;
       return sendSsrHtml(res, {
         statusCode: outOfRange ? 404 : 200,
         html: rendered.html,
         cacheControl: isIndexable ? INDEXABLE_CACHE_CONTROL : 'no-store',
+        xRobotsTag: outOfRange ? 'noindex, nofollow' : null,
       });
     } catch (err) {
       return handleSsrError(res, next, err, routeKey);
@@ -269,8 +280,9 @@ export const seoPageController = {
    * GET /blog/:slug
    */
   async renderBlogDetail(req, res, next) {
-    const { routeKey } = parseRouteParts(req);
-    const cleanSlug = String(req.params.slug || '').toLowerCase().trim();
+    const { pathname, search, routeKey } = parseRouteParts(req);
+    const rawSlug = String(req.params.slug || '').trim();
+    const cleanSlug = rawSlug.toLowerCase();
     try {
       if (!ensureDbConnected(res, routeKey)) return;
 
@@ -311,7 +323,13 @@ export const seoPageController = {
           statusCode: 404,
           html: rendered404.html,
           cacheControl: 'no-store',
+          xRobotsTag: 'noindex, nofollow',
         });
+      }
+
+      if ((pathname.length > 1 && pathname.endsWith('/')) || rawSlug !== blog.slug) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.redirect(301, `/blog/${blog.slug}${search}`);
       }
 
       let relatedArticles = [];
@@ -405,6 +423,7 @@ export const seoPageController = {
           statusCode: 404,
           html: rendered404.html,
           cacheControl: 'no-store',
+          xRobotsTag: 'noindex, nofollow',
         });
       }
 
@@ -454,6 +473,7 @@ export const seoPageController = {
         statusCode: seo.statusCode,
         html: rendered.html,
         cacheControl: seo.indexable ? INDEXABLE_CACHE_CONTROL : 'no-store',
+        xRobotsTag: seo.statusCode === 404 ? 'noindex, nofollow' : null,
       });
     } catch (err) {
       return handleSsrError(res, next, err, routeKey);
@@ -464,8 +484,9 @@ export const seoPageController = {
    * GET /providers/:slug
    */
   async renderProviderDetail(req, res, next) {
-    const { routeKey } = parseRouteParts(req);
-    const cleanSlug = String(req.params.slug || '').toLowerCase().trim();
+    const { pathname, search, routeKey } = parseRouteParts(req);
+    const rawSlug = String(req.params.slug || '').trim();
+    const cleanSlug = rawSlug.toLowerCase();
     try {
       if (!ensureDbConnected(res, routeKey)) return;
 
@@ -522,10 +543,16 @@ export const seoPageController = {
           statusCode: 404,
           html: rendered404.html,
           cacheControl: 'no-store',
+          xRobotsTag: 'noindex, nofollow',
         });
       }
 
       const publicProvider = toPublicProviderDto(provider, { approvedServices });
+
+      if ((pathname.length > 1 && pathname.endsWith('/')) || rawSlug !== publicProvider.slug) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.redirect(301, `/providers/${publicProvider.slug}${search}`);
+      }
 
       const rendered = await seoRenderService.renderPage({
         routeKey,

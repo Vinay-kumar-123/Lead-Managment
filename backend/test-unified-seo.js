@@ -25,6 +25,7 @@ import seoShellService, {
   _expireShellCacheForTest,
 } from './src/services/seoShellService.js';
 import { assembleSsrDocument } from './src/services/seoRenderService.js';
+import { evaluateProviderFilterRequest } from './src/utils/providerFilterUrl.js';
 import { computeFrontendBuildSignature } from '../frontend/scripts/build-signature.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2050,6 +2051,295 @@ async function run() {
           return `${paramUrl}: missing canonical ${expectedCanonical}`;
         }
       }
+      return true;
+    });
+
+    await assertTest('SSR cutover routing parity: uniform blog/provider 404 X-Robots-Tag, trailing-slash 301s with query preservation, and portal isolation', async () => {
+      // 1. Invalid blog & provider 404s emit HTTP X-Robots-Tag: noindex, nofollow + no-store (GET & HEAD)
+      for (const badRoute of [
+        '/blog?page=0',
+        '/blog?page=abc',
+        '/blog?page=99',
+        '/blog/missing-post-slash/',
+        '/providers?category=not-a-category',
+        '/providers?page=50',
+        '/providers/missing-provider-slash/',
+      ]) {
+        for (const method of ['GET', 'HEAD']) {
+          const res = await makeRequest(baseUrl, badRoute, { method });
+          const xRobots = String(res.headers['x-robots-tag'] || '').toLowerCase();
+          if (
+            res.status !== 404 ||
+            !xRobots.includes('noindex') ||
+            !xRobots.includes('nofollow') ||
+            !String(res.headers['cache-control'] || '').includes('no-store')
+          ) {
+            return `${method} ${badRoute}: expected 404 + X-Robots-Tag noindex, nofollow + no-store (got status=${res.status}, x-robots="${res.headers['x-robots-tag']}", cache="${res.headers['cache-control']}")`;
+          }
+        }
+      }
+
+      // 2. Trailing-slash & case normalization across /blog & /providers/:slug preserve query strings cleanly
+      for (const [rawPath, expectedLoc] of [
+        ['/blog/', '/blog'],
+        ['/blog/?page=2', '/blog?page=2'],
+        ['/blog/residential-interior-planning-1/', '/blog/residential-interior-planning-1'],
+        ['/blog/Residential-Interior-Planning-1?utm_source=cutover', '/blog/residential-interior-planning-1?utm_source=cutover'],
+        ['/providers/studio-vastu-architects/', '/providers/studio-vastu-architects'],
+        ['/providers/Studio-Vastu-Architects?ref=dir', '/providers/studio-vastu-architects?ref=dir'],
+      ]) {
+        const res = await makeRequest(baseUrl, rawPath);
+        if (res.status !== 301 || res.headers.location !== expectedLoc) {
+          return `${rawPath}: expected 301 -> "${expectedLoc}", got ${res.status} -> "${res.headers.location}"`;
+        }
+      }
+
+      // 3. Protected SPA portal namespaces and non-HTML extensions never fall into HTML 404 even if forwarded
+      for (const isolatedPath of ['/admin', '/admin/login', '/provider', '/provider/dashboard', '/assets/missing-chunk.js']) {
+        const res = await makeRequest(baseUrl, isolatedPath, {
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+        });
+        const ct = String(res.headers['content-type'] || '').toLowerCase();
+        if (res.status !== 404 || !ct.includes('application/json')) {
+          return `${isolatedPath}: expected JSON 404 isolation on backend, got ${res.status} (${ct})`;
+        }
+      }
+
+      return true;
+    });
+
+    await assertTest('Provider filter URLs canonicalize alphabetically without 301 loops under Render CDN query sorting (category + city + page + subcategory)', async () => {
+      // Simulates Render Static Site external rewrite proxy: sorts query parameter keys alphabetically and URL-encodes values
+      const simulateRenderProxyUrl = (rawUrl) => {
+        const parsed = new URL(rawUrl, 'https://dealsathi.in');
+        const entries = Array.from(parsed.searchParams.entries()).sort(([a], [b]) =>
+          a.localeCompare(b)
+        );
+        const sortedParams = new URLSearchParams();
+        for (const [k, v] of entries) sortedParams.append(k, v);
+        const qs = sortedParams.toString();
+        return qs ? `${parsed.pathname}?${qs}` : parsed.pathname;
+      };
+
+      const baseProvLen = providersStore.length;
+      try {
+        // Add 12 more Bengaluru Interior Design providers + 1 Civil Engineering provider so page=2 & distinct subcategory sitemap entries are valid (200)
+        for (let i = 1; i <= 12; i++) {
+          providersStore.push({
+            _id: oid(600 + i),
+            businessName: `Bengaluru Interior Studio ${i}`,
+            slug: `bengaluru-interior-studio-${i}`,
+            description: 'Verified residential interior firm in Bengaluru.',
+            category: 'Home & Construction',
+            categorySlug: 'home-construction',
+            subcategory: 'Interior Design',
+            subcategorySlug: 'interior-design',
+            services: ['Interior Design'],
+            keywords: ['interior'],
+            experienceYears: 5,
+            city: 'Bengaluru',
+            state: 'Karnataka',
+            serviceAreas: ['Bengaluru'],
+            verificationStatus: 'VERIFIED',
+            publicationStatus: 'PUBLISHED',
+            isDeleted: false,
+            isDevSample: false,
+            searchTokens: ['interior', 'design', 'bengaluru'],
+            locationTokens: ['bengaluru', 'karnataka'],
+            publishedAt: new Date(Date.UTC(2026, 2, 1 + i)),
+            updatedAt: new Date(Date.UTC(2026, 2, 1 + i)),
+          });
+        }
+        providersStore.push({
+          _id: oid(650),
+          businessName: 'Deccan Home Renovations Bengaluru',
+          slug: 'deccan-home-renovations-bengaluru',
+          description: 'Turnkey remodeling & renovation contractors in Bengaluru.',
+          category: 'Home & Construction',
+          categorySlug: 'home-construction',
+          subcategory: 'Home Renovation',
+          subcategorySlug: 'home-renovation',
+          services: ['Home Renovation'],
+          keywords: ['renovation'],
+          experienceYears: 9,
+          city: 'Bengaluru',
+          state: 'Karnataka',
+          serviceAreas: ['Bengaluru'],
+          verificationStatus: 'VERIFIED',
+          publicationStatus: 'PUBLISHED',
+          isDeleted: false,
+          isDevSample: false,
+          searchTokens: ['home', 'renovation', 'remodeling'],
+          locationTokens: ['bengaluru', 'karnataka'],
+          publishedAt: new Date('2026-03-15T10:00:00Z'),
+          updatedAt: new Date('2026-03-15T10:00:00Z'),
+        });
+        providersStore.push({
+          _id: oid(651),
+          businessName: 'Sahyadri Interior Studio Pune',
+          slug: 'sahyadri-interior-studio-pune',
+          description: 'Turnkey interior architects in Pune.',
+          category: 'Home & Construction',
+          categorySlug: 'home-construction',
+          subcategory: 'Interior Design',
+          subcategorySlug: 'interior-design',
+          services: ['Interior Design'],
+          keywords: ['interior'],
+          experienceYears: 6,
+          city: 'Pune',
+          state: 'Maharashtra',
+          serviceAreas: ['Pune'],
+          verificationStatus: 'VERIFIED',
+          publicationStatus: 'PUBLISHED',
+          isDeleted: false,
+          isDevSample: false,
+          searchTokens: ['interior', 'design', 'pune'],
+          locationTokens: ['pune', 'maharashtra'],
+          publishedAt: new Date('2026-03-16T10:00:00Z'),
+          updatedAt: new Date('2026-03-16T10:00:00Z'),
+        });
+
+        // 1. Canonical 4-param URL is already alphabetical and returns 200 on repeated requests with 0 redirects
+        const expectedFourParamPath =
+          '/providers?category=home-construction&city=Bengaluru&page=2&subcategory=interior-design';
+        for (const attempt of [1, 2, 3]) {
+          const directCanonical = await makeRequest(baseUrl, expectedFourParamPath);
+          if (directCanonical.status !== 200) {
+            return `Repeated canonical request #${attempt} failed: status=${directCanonical.status} loc=${directCanonical.headers.location}`;
+          }
+          const expectedPrevHref =
+            'href="/providers?category=home-construction&amp;city=Bengaluru&amp;subcategory=interior-design"';
+          if (!directCanonical.body.includes(expectedPrevHref)) {
+            return `SSR pagination Previous link on ${expectedFourParamPath} did not use alphabetical parameter order`;
+          }
+          if (
+            !directCanonical.body.includes(
+              '<link rel="canonical" href="https://dealsathi.in/providers?category=home-construction&amp;city=Bengaluru&amp;page=2&amp;subcategory=interior-design" />'
+            ) &&
+            !directCanonical.body.includes(
+              '<link rel="canonical" href="https://dealsathi.in/providers?category=home-construction&city=Bengaluru&page=2&subcategory=interior-design" />'
+            )
+          ) {
+            return `4-param SSR page=2 canonical mismatch on attempt #${attempt}`;
+          }
+        }
+
+        // 2. Permutations forwarded through simulated Render proxy resolve directly (0 redirects, 0 loops)
+        const preSortedPermutations = [
+          '/providers?category=home-construction&subcategory=interior-design&city=Bengaluru&page=2',
+          '/providers?subcategory=interior-design&page=2&city=Bengaluru&category=home-construction',
+          '/providers?page=2&city=Bengaluru&category=home-construction&subcategory=interior-design',
+          '/providers?category=events-lifestyle&subcategory=wedding-planning&city=Delhi%20NCR',
+          '/providers?subcategory=wedding-planning&city=Delhi+NCR&category=events-lifestyle',
+        ];
+        for (const rawInput of preSortedPermutations) {
+          const proxiedPath = simulateRenderProxyUrl(rawInput);
+          const proxiedRes = await makeRequest(baseUrl, proxiedPath);
+          if (proxiedRes.status !== 200) {
+            return `Render-proxied "${rawInput}" -> "${proxiedPath}" expected direct 200 (0 redirects), got ${proxiedRes.status} -> ${proxiedRes.headers.location}`;
+          }
+        }
+
+        // 3. Direct un-proxied permutations & Render-proxied trailing-slash / alias / case normalizations ALWAYS terminate in <= 1 redirect without looping
+        const normalizeVariants = [
+          '/providers?subcategory=interior-design&page=2&city=Bengaluru&category=home-construction',
+          '/providers/?location=bengaluru&subcategory=Interior-Design&category=Home-Construction&page=1',
+          '/providers?location=delhi%20ncr&category=events-lifestyle&subcategory=wedding-planning',
+          '/providers?subcategory=interior-design',
+        ];
+        for (const variant of normalizeVariants) {
+          for (const viaProxy of [false, true]) {
+            let cur = viaProxy ? simulateRenderProxyUrl(variant) : variant;
+            let hops = 0;
+            let finalRes = null;
+            while (hops < 4) {
+              const res = await makeRequest(baseUrl, cur);
+              if (res.status >= 300 && res.status < 400 && res.headers.location) {
+                cur = viaProxy
+                  ? simulateRenderProxyUrl(res.headers.location)
+                  : res.headers.location;
+                hops++;
+                continue;
+              }
+              finalRes = res;
+              break;
+            }
+            if (!finalRes || finalRes.status !== 200 || hops > 1) {
+              return `Redirect loop or multi-hop failure for "${variant}" (viaProxy=${viaProxy}): hops=${hops}, status=${finalRes?.status}, lastUrl=${cur}`;
+            }
+            // Repeated follow-up request on settled location must also stay 200 (0 redirects)
+            const repeat = await makeRequest(baseUrl, viaProxy ? simulateRenderProxyUrl(cur) : cur);
+            if (repeat.status !== 200) {
+              return `Settled URL "${cur}" did not remain 200 on repeat: ${repeat.status} -> ${repeat.headers.location}`;
+            }
+          }
+        }
+
+        // 4. Unit verification on evaluateProviderFilterRequest for mixed-case / city spaces & query order
+        const directEval = evaluateProviderFilterRequest({
+          originalUrl:
+            '/providers?subcategory=interior-design&page=2&city=New+Delhi&category=home-construction',
+          query: {
+            subcategory: 'interior-design',
+            page: '2',
+            city: 'New Delhi',
+            category: 'home-construction',
+          },
+          categories: CANONICAL_MAIN_CATEGORIES,
+          siteUrl: 'https://dealsathi.in',
+        });
+        if (
+          directEval.action !== 'redirect' ||
+          directEval.location !==
+            '/providers?category=home-construction&city=New+Delhi&page=2&subcategory=interior-design'
+        ) {
+          return `Unexpected unit canonical location: ${JSON.stringify(directEval)}`;
+        }
+        const proxiedEval = evaluateProviderFilterRequest({
+          originalUrl: simulateRenderProxyUrl(directEval.location),
+          query: {
+            category: 'home-construction',
+            city: 'New Delhi',
+            page: '2',
+            subcategory: 'interior-design',
+          },
+          categories: CANONICAL_MAIN_CATEGORIES,
+          siteUrl: 'https://dealsathi.in',
+        });
+        if (proxiedEval.action !== 'render') {
+          return `Unit redirect loop detected after Render sort: ${JSON.stringify(proxiedEval)}`;
+        }
+
+        // 5. Reordered interactive search params remain 200 noindex, follow with zero redirects
+        for (const searchPath of [
+          '/providers?city=Bengaluru&search=Vastu',
+          '/providers?search=Vastu&city=Bengaluru',
+          '/providers?city=Bengaluru&service=Interior',
+        ]) {
+          const searchRes = await makeRequest(baseUrl, searchPath);
+          if (searchRes.status !== 200 || !searchRes.body.includes('noindex, follow')) {
+            return `Interactive search "${searchPath}" expected 200 + noindex, follow, got ${searchRes.status}`;
+          }
+        }
+
+        // 6. Sitemap emits alphabetical category + city + subcategory URL that serves 200 directly with zero redirect
+        const smRes = await makeRequest(baseUrl, '/sitemap.xml');
+        const expectedSmUrl =
+          'https://dealsathi.in/providers?category=home-construction&amp;city=Bengaluru&amp;subcategory=interior-design';
+        if (!smRes.body.includes(expectedSmUrl)) {
+          return `Sitemap missing alphabetical facet URL ${expectedSmUrl}`;
+        }
+        const smDirect = await makeRequest(
+          baseUrl,
+          '/providers?category=home-construction&city=Bengaluru&subcategory=interior-design'
+        );
+        if (smDirect.status !== 200) {
+          return `Sitemap facet URL redirected or failed: ${smDirect.status} -> ${smDirect.headers.location}`;
+        }
+      } finally {
+        providersStore.length = baseProvLen;
+      }
+
       return true;
     });
   } finally {

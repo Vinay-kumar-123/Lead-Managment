@@ -64,14 +64,14 @@ function buildClientProviderSeo({
   if (catObj?.slug || categorySlug) {
     canonicalParams.set('category', catObj?.slug || categorySlug);
   }
-  if (subObj?.slug || cleanSub) {
-    canonicalParams.set('subcategory', subObj?.slug || cleanSub);
-  }
   if (cleanCity) {
     canonicalParams.set('city', cleanCity);
   }
   if (page > 1) {
     canonicalParams.set('page', String(page));
+  }
+  if (subObj?.slug || cleanSub) {
+    canonicalParams.set('subcategory', subObj?.slug || cleanSub);
   }
   const canonicalQs = canonicalParams.toString();
   const canonical = buildCanonical(canonicalQs ? `/providers?${canonicalQs}` : '/providers');
@@ -308,11 +308,11 @@ export default function ProvidersPage() {
   } = {}) => {
     const params = new URLSearchParams();
     if (category) params.set('category', category);
-    if (subcategory) params.set('subcategory', subcategory);
     if (loc && loc.trim()) params.set('city', loc.trim());
+    if (page > 1) params.set('page', String(page));
     if (search && search.trim()) params.set('search', search.trim());
     if (sort) params.set('sort', sort);
-    if (page > 1) params.set('page', String(page));
+    if (subcategory) params.set('subcategory', subcategory);
     const qs = params.toString();
     return qs ? `/providers?${qs}` : '/providers';
   };

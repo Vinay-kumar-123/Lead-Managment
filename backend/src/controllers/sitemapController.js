@@ -250,8 +250,8 @@ export const sitemapController = {
             registerFacet(
               [
                 ['category', catSlug],
-                ['subcategory', subSlug],
                 ['city', cityDisplay],
+                ['subcategory', subSlug],
               ],
               p,
               5

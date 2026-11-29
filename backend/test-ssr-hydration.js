@@ -408,6 +408,10 @@ async function run() {
         path: '/providers?category=home-construction&city=Bengaluru',
         expectedH1: 'Service Providers Directory',
       },
+      {
+        path: '/providers?category=home-construction&city=Bengaluru&subcategory=interior-design',
+        expectedH1: 'Service Providers Directory',
+      },
       { path: '/providers/koramangala-space-designers', expectedH1: 'Koramangala Space Designers' },
       { path: '/categories', expectedH1: 'Marketplace Service Categories' },
       { path: '/categories/home-construction', expectedH1: 'Home & Construction' },

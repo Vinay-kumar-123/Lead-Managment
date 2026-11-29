@@ -127,13 +127,13 @@ export function evaluateProviderFilterRequest({
   const sort = getScalarParam(query, 'sort').trim();
   const strictLocation = getScalarParam(query, 'strictLocation') === 'true';
 
-  // Build normalized canonical query in fixed deterministic key order:
-  // category -> subcategory -> city -> page (page=1 omitted)
+  // Build normalized canonical query in fixed alphabetical key order matching Render proxy sorting:
+  // category -> city -> page -> subcategory (page=1 omitted)
   const canonicalParams = new URLSearchParams();
   if (matchedCategory) canonicalParams.set('category', matchedCategory.slug);
-  if (matchedSubcategory) canonicalParams.set('subcategory', matchedSubcategory.slug);
   if (city) canonicalParams.set('city', city);
   if (page > 1) canonicalParams.set('page', String(page));
+  if (matchedSubcategory) canonicalParams.set('subcategory', matchedSubcategory.slug);
 
   const canonicalQs = canonicalParams.toString();
   const canonicalPath = canonicalQs ? `/providers?${canonicalQs}` : '/providers';

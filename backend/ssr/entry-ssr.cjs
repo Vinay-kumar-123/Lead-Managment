@@ -50034,8 +50034,8 @@ function HeroSearch({ onSearch }) {
     setValidationError("");
     setActiveDropdown(null);
     const params = new URLSearchParams();
-    if (trimmedService) params.append("service", trimmedService);
     if (trimmedCity) params.append("city", trimmedCity);
+    if (trimmedService) params.append("service", trimmedService);
     if (onSearch) {
       onSearch({ service: trimmedService, city: trimmedCity });
     }
@@ -51726,14 +51726,14 @@ function buildClientProviderSeo({
   if ((catObj == null ? void 0 : catObj.slug) || categorySlug) {
     canonicalParams.set("category", (catObj == null ? void 0 : catObj.slug) || categorySlug);
   }
-  if ((subObj == null ? void 0 : subObj.slug) || cleanSub) {
-    canonicalParams.set("subcategory", (subObj == null ? void 0 : subObj.slug) || cleanSub);
-  }
   if (cleanCity) {
     canonicalParams.set("city", cleanCity);
   }
   if (page > 1) {
     canonicalParams.set("page", String(page));
+  }
+  if ((subObj == null ? void 0 : subObj.slug) || cleanSub) {
+    canonicalParams.set("subcategory", (subObj == null ? void 0 : subObj.slug) || cleanSub);
   }
   const canonicalQs = canonicalParams.toString();
   const canonical = buildCanonical(canonicalQs ? `/providers?${canonicalQs}` : "/providers");
@@ -51930,11 +51930,11 @@ function ProvidersPage() {
   } = {}) => {
     const params = new URLSearchParams();
     if (category) params.set("category", category);
-    if (subcategory) params.set("subcategory", subcategory);
     if (loc && loc.trim()) params.set("city", loc.trim());
+    if (page > 1) params.set("page", String(page));
     if (search && search.trim()) params.set("search", search.trim());
     if (sort) params.set("sort", sort);
-    if (page > 1) params.set("page", String(page));
+    if (subcategory) params.set("subcategory", subcategory);
     const qs = params.toString();
     return qs ? `/providers?${qs}` : "/providers";
   };
@@ -56707,7 +56707,7 @@ function AppRoutes() {
 function App({ ssrData = null }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(SsrDataProvider, { value: ssrData, children: /* @__PURE__ */ jsxRuntimeExports.jsx(AuthProvider, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderAuthProvider, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(AppRoutes, {}) }) }) });
 }
-const SSR_BUILD_ID = "537993daefd83aa3";
+const SSR_BUILD_ID = "898d5b3283d4946e";
 function renderSsrRoute(routeUrl, ssrData = null) {
   const seoCollector = { meta: null };
   const helmetContext = {};

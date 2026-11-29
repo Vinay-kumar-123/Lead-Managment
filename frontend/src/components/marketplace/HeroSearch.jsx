@@ -72,8 +72,8 @@ export default function HeroSearch({ onSearch }) {
     setActiveDropdown(null);
 
     const params = new URLSearchParams();
-    if (trimmedService) params.append('service', trimmedService);
     if (trimmedCity) params.append('city', trimmedCity);
+    if (trimmedService) params.append('service', trimmedService);
 
     if (onSearch) {
       onSearch({ service: trimmedService, city: trimmedCity });
