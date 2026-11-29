@@ -137,13 +137,16 @@ export default function HomePage() {
   const normalizeAuthorName = (name) =>
     (name ? String(name).replace(/\bKONNEVIA\b/gi, 'Dealsathi') : 'Dealsathi Advisory');
 
-  // Popular search suggestions
+  // Canonical popular service & subcategory discovery links
   const popularSearches = [
-    { label: 'Interior Design', query: 'Interior Design' },
-    { label: 'Home Renovation', query: 'Home Renovation' },
-    { label: 'Wedding Planning', query: 'Wedding Planning' },
-    { label: 'Website Development', query: 'Website Development' },
-    { label: 'Commercial Property', query: 'Commercial Property' },
+    { label: 'Interior Design', href: '/services/interior-design' },
+    { label: 'Home Renovation', href: '/services/home-renovation' },
+    { label: 'Wedding Planning', href: '/services/wedding-planning' },
+    { label: 'Website Development', href: '/services/website-development' },
+    {
+      label: 'Commercial Property',
+      href: '/providers?category=business-property&subcategory=commercial-property',
+    },
   ];
 
   return (
@@ -197,7 +200,7 @@ export default function HomePage() {
             {popularSearches.map((item, idx) => (
               <Link
                 key={idx}
-                to={`/providers?service=${encodeURIComponent(item.query)}`}
+                to={item.href}
                 className="bg-white/10 hover:bg-accent/20 text-white/90 hover:text-accent-200 px-3 py-1 rounded-full border border-white/15 hover:border-accent/40 transition-all duration-150"
               >
                 {item.label}
@@ -260,7 +263,7 @@ export default function HomePage() {
               </h2>
             </div>
             <Link
-              to="/categories"
+              to="/services"
               className="text-sm font-semibold text-accent hover:text-accent-600 inline-flex items-center gap-1.5 flex-shrink-0"
             >
               <span>Explore All Services</span>

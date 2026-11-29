@@ -120,7 +120,10 @@ app.get('/services/:slug', seoPageController.renderServiceDetail);
 // Mount API v1 router
 app.use('/api/v1', apiRouter);
 
-// 404 handler for unmatched routes
+// SSR HTML 404 handler for unmatched non-API browser GET routes
+app.get('*', seoPageController.renderNotFoundIfBrowserHtml);
+
+// 404 handler for unmatched API and non-HTML routes
 app.use(notFoundHandler);
 
 // Central error handler

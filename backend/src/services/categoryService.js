@@ -361,9 +361,9 @@ function isDbActive() {
 /**
  * Formats a subcategory document for consistent API output
  */
-function formatSubcategory(sub) {
+function formatSubcategory(sub, { isPublic = false } = {}) {
   if (!sub) return null;
-  return {
+  const formatted = {
     _id: String(sub._id),
     id: sub.slug,
     name: sub.name,
@@ -375,21 +375,26 @@ function formatSubcategory(sub) {
     parentName: sub.parentName || null,
     isMain: false,
     isActive: sub.isActive !== false,
-    isDeleted: Boolean(sub.isDeleted),
-    deletedAt: sub.deletedAt || null,
-    deletedBy: sub.deletedBy || '',
-    deleteReason: sub.deleteReason || '',
     icon: sub.icon || 'Layers',
     displayOrder: typeof sub.displayOrder === 'number' ? sub.displayOrder : 0,
-    createdAt: sub.createdAt || null,
-    updatedAt: sub.updatedAt || null,
   };
+
+  if (!isPublic) {
+    formatted.isDeleted = Boolean(sub.isDeleted);
+    formatted.deletedAt = sub.deletedAt || null;
+    formatted.deletedBy = sub.deletedBy || '';
+    formatted.deleteReason = sub.deleteReason || '';
+    formatted.createdAt = sub.createdAt || null;
+    formatted.updatedAt = sub.updatedAt || null;
+  }
+
+  return formatted;
 }
 
 /**
  * Formats a main category document with its nested subcategories
  */
-function formatMainCategory(main, subDocs = [], { onlyActiveSubs = false } = {}) {
+function formatMainCategory(main, subDocs = [], { onlyActiveSubs = false, isPublic = false } = {}) {
   const canonical = CANONICAL_MAIN_CATEGORIES.find((c) => c.slug === main.slug) || {};
   const matchingSubs = subDocs
     .filter((s) => {
@@ -406,7 +411,7 @@ function formatMainCategory(main, subDocs = [], { onlyActiveSubs = false } = {})
       if (orderDiff !== 0) return orderDiff;
       return String(a.name || '').localeCompare(String(b.name || ''));
     })
-    .map(formatSubcategory);
+    .map((s) => formatSubcategory(s, { isPublic }));
 
   const allSubsForMain = subDocs.filter(
     (s) =>
@@ -417,7 +422,7 @@ function formatMainCategory(main, subDocs = [], { onlyActiveSubs = false } = {})
   const activeCount = allSubsForMain.filter((s) => s.isActive !== false).length;
   const inactiveCount = allSubsForMain.length - activeCount;
 
-  return {
+  const formatted = {
     _id: String(main._id),
     id: main.slug,
     slug: main.slug,
@@ -434,14 +439,19 @@ function formatMainCategory(main, subDocs = [], { onlyActiveSubs = false } = {})
       Array.isArray(main.popularServices) && main.popularServices.length > 0
         ? main.popularServices
         : canonical.popularServices || [],
-    metaTitle: main.metaTitle || canonical.metaTitle || `${main.name} Services — DEALSATHI`,
+    metaTitle: main.metaTitle || canonical.metaTitle || `${main.name} Services — Dealsathi`,
     metaDescription: main.metaDescription || canonical.metaDescription || main.description || '',
     subcategoryCount: matchingSubs.length,
-    totalSubcategories: allSubsForMain.length,
-    activeSubcategories: activeCount,
-    inactiveSubcategories: inactiveCount,
     subcategories: matchingSubs,
   };
+
+  if (!isPublic) {
+    formatted.totalSubcategories = allSubsForMain.length;
+    formatted.activeSubcategories = activeCount;
+    formatted.inactiveSubcategories = inactiveCount;
+  }
+
+  return formatted;
 }
 
 /**
@@ -734,7 +744,7 @@ export const categoryService = {
   },
 
   /**
-   * Public API: Returns the 5 active main categories with their active subcategories.
+   * Public API: Returns the 5 active main categories with their active subcategories (strictly public DTO fields).
    */
   async getPublicCategories({ readOnly = false } = {}) {
     if (isDbActive()) {
@@ -742,21 +752,27 @@ export const categoryService = {
         await this.ensureCanonicalCategories();
       }
       const [mains, subs] = await Promise.all([
-        Category.find({ isMain: true, isActive: true, isDeleted: { $ne: true } }).sort({ displayOrder: 1 }).lean(),
-        Category.find({ isMain: false, isActive: true, isDeleted: { $ne: true } }).sort({ displayOrder: 1, name: 1 }).lean(),
+        Category.find({ isMain: true, isActive: true, isDeleted: { $ne: true } })
+          .select('-isDeleted -deletedAt -deletedBy -deleteReason -__v')
+          .sort({ displayOrder: 1 })
+          .lean(),
+        Category.find({ isMain: false, isActive: true, isDeleted: { $ne: true } })
+          .select('-isDeleted -deletedAt -deletedBy -deleteReason -__v')
+          .sort({ displayOrder: 1, name: 1 })
+          .lean(),
       ]);
 
       // Ensure canonical order of the 5 main categories
       const orderedMains = CANONICAL_MAIN_CATEGORIES.map((canon) => {
         const dbMain = mains.find((m) => m.slug === canon.slug) || canon;
-        return formatMainCategory(dbMain, subs, { onlyActiveSubs: true });
+        return formatMainCategory(dbMain, subs, { onlyActiveSubs: true, isPublic: true });
       });
 
       return orderedMains;
     }
 
     return inMemoryStore.mains.map((main) =>
-      formatMainCategory(main, inMemoryStore.subs, { onlyActiveSubs: true })
+      formatMainCategory(main, inMemoryStore.subs, { onlyActiveSubs: true, isPublic: true })
     );
   },
 

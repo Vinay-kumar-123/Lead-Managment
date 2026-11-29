@@ -89,7 +89,18 @@ export default function CategoryDetailPage() {
     ? category.metaDescription || category.description
     : 'The requested category does not exist in the Dealsathi marketplace directory.';
 
+  const categoryServices = category ? getServicesByCategory(category.slug) : [];
   const canonicalUrl = category ? buildCanonical(`/categories/${category.slug}`) : null;
+  const collectionItems =
+    categoryProviders.length > 0
+      ? categoryProviders.slice(0, 12).map((p) => ({
+          name: p.businessName,
+          url: buildCanonical(`/providers/${p.slug}`),
+        }))
+      : categoryServices.map((svc) => ({
+          name: svc.name,
+          url: buildCanonical(`/services/${svc.slug}`),
+        }));
 
   usePageMeta({
     title: categoryTitle,
@@ -106,10 +117,7 @@ export default function CategoryDetailPage() {
             name: `${category.name} Providers & Services`,
             description: categoryDesc,
             url: canonicalUrl,
-            items: categoryProviders.slice(0, 12).map((p) => ({
-              name: p.businessName,
-              url: buildCanonical(`/providers/${p.slug}`),
-            })),
+            items: collectionItems,
           }),
         ]
       : null,
@@ -130,7 +138,6 @@ export default function CategoryDetailPage() {
   }
 
   const IconComponent = iconMap[category.icon] || Layers;
-  const categoryServices = getServicesByCategory(category.slug);
   const activeSubcategories = (category.subcategories || []).filter(
     (sub) => sub && sub.isActive !== false
   );

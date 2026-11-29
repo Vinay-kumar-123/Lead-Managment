@@ -4,7 +4,7 @@ import Provider from '../models/Provider.js';
 import ProviderService from '../models/ProviderService.js';
 import env from '../config/env.js';
 import logger from '../utils/logger.js';
-import categoryService from '../services/categoryService.js';
+import categoryService, { CANONICAL_MAIN_CATEGORIES } from '../services/categoryService.js';
 import { searchPublicProviders } from '../services/providerSearchService.js';
 import {
   PUBLIC_PROVIDER_PROJECTION,
@@ -55,9 +55,12 @@ function parseRouteParts(req) {
   };
 }
 
-function sendSsrHtml(res, { statusCode = 200, html, cacheControl }) {
+function sendSsrHtml(res, { statusCode = 200, html, cacheControl, xRobotsTag = null }) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', cacheControl);
+  if (xRobotsTag) {
+    res.setHeader('X-Robots-Tag', xRobotsTag);
+  }
   return res.status(statusCode).send(html);
 }
 
@@ -94,6 +97,61 @@ async function loadPublicCategoriesOr503(res, routeLabel) {
 }
 
 const INDEXABLE_CACHE_CONTROL = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60';
+const EXCLUDED_NOT_FOUND_PREFIXES = /^\/(?:api|uploads|assets|render|seo-probe|admin|provider)(?:\/|$)/i;
+const EXCLUDED_NOT_FOUND_EXACT = new Set([
+  '/health',
+  '/sitemap.xml',
+  '/robots.txt',
+  '/favicon.ico',
+]);
+const EXCLUDED_NON_HTML_EXT =
+  /\.(?:json|js|mjs|cjs|css|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|eot|pdf|xml|txt|zip)$/i;
+const REACT_STATIC_ONLY_PATHS = new Set([
+  '/',
+  '/get-quote',
+  '/become-a-partner',
+  '/about',
+  '/contact',
+  '/privacy-policy',
+  '/terms',
+]);
+
+/**
+ * Determine whether an unmatched request is a browser/crawler HTML GET/HEAD navigation
+ * rather than an API, portal, or static-asset request (which must retain JSON 404).
+ */
+export function shouldRenderHtmlNotFound(req) {
+  if (!req || (req.method !== 'GET' && req.method !== 'HEAD')) {
+    return false;
+  }
+
+  const { pathname } = parseRouteParts(req);
+  const normalizedPath = normalizeRouteKey(pathname, '');
+
+  if (EXCLUDED_NOT_FOUND_EXACT.has(normalizedPath.toLowerCase())) {
+    return false;
+  }
+  if (EXCLUDED_NOT_FOUND_PREFIXES.test(normalizedPath)) {
+    return false;
+  }
+  if (EXCLUDED_NON_HTML_EXT.test(normalizedPath)) {
+    return false;
+  }
+  if (req.xhr) {
+    return false;
+  }
+
+  const accept = String(req.headers?.accept || '').toLowerCase();
+  const explicitNonHtml =
+    /\b(?:application\/json|application\/problem\+json|text\/plain|application\/xml|text\/xml)\b/i.test(
+      accept
+    ) && !/\b(?:text\/html|application\/xhtml\+xml)\b/i.test(accept);
+  if (explicitNonHtml) {
+    return false;
+  }
+
+  return true;
+}
 
 export const seoPageController = {
   /**
@@ -498,9 +556,14 @@ export const seoPageController = {
    * GET /categories
    */
   async renderCategoriesList(req, res, next) {
-    const { routeKey } = parseRouteParts(req);
+    const { pathname, search, routeKey } = parseRouteParts(req);
     try {
       if (!ensureDbConnected(res, routeKey)) return;
+
+      if (pathname.length > 1 && pathname.endsWith('/')) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.redirect(301, `/categories${search}`);
+      }
 
       const categories = await loadPublicCategoriesOr503(res, routeKey);
       if (!categories) return;
@@ -522,7 +585,7 @@ export const seoPageController = {
       return sendSsrHtml(res, {
         statusCode: 200,
         html: rendered.html,
-        cacheControl: INDEXABLE_CACHE_CONTROL,
+        cacheControl: search ? 'no-store' : INDEXABLE_CACHE_CONTROL,
       });
     } catch (err) {
       return handleSsrError(res, next, err, routeKey);
@@ -533,8 +596,9 @@ export const seoPageController = {
    * GET /categories/:slug
    */
   async renderCategoryDetail(req, res, next) {
-    const { routeKey } = parseRouteParts(req);
-    const cleanSlug = String(req.params.slug || '').toLowerCase().trim();
+    const { pathname, search, routeKey } = parseRouteParts(req);
+    const rawSlug = String(req.params.slug || '').trim();
+    const cleanSlug = rawSlug.toLowerCase();
     try {
       if (!ensureDbConnected(res, routeKey)) return;
 
@@ -563,7 +627,13 @@ export const seoPageController = {
           statusCode: 404,
           html: rendered404.html,
           cacheControl: 'no-store',
+          xRobotsTag: 'noindex, nofollow',
         });
+      }
+
+      if ((pathname.length > 1 && pathname.endsWith('/')) || rawSlug !== category.slug) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.redirect(301, `/categories/${category.slug}${search}`);
       }
 
       let rawProviders = [];
@@ -605,7 +675,7 @@ export const seoPageController = {
       return sendSsrHtml(res, {
         statusCode: 200,
         html: rendered.html,
-        cacheControl: INDEXABLE_CACHE_CONTROL,
+        cacheControl: search ? 'no-store' : INDEXABLE_CACHE_CONTROL,
       });
     } catch (err) {
       return handleSsrError(res, next, err, routeKey);
@@ -616,9 +686,14 @@ export const seoPageController = {
    * GET /services
    */
   async renderServicesList(req, res, next) {
-    const { routeKey } = parseRouteParts(req);
+    const { pathname, search, routeKey } = parseRouteParts(req);
     try {
       if (!ensureDbConnected(res, routeKey)) return;
+
+      if (pathname.length > 1 && pathname.endsWith('/')) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.redirect(301, `/services${search}`);
+      }
 
       const categories = await loadPublicCategoriesOr503(res, routeKey);
       if (!categories) return;
@@ -642,7 +717,7 @@ export const seoPageController = {
       return sendSsrHtml(res, {
         statusCode: 200,
         html: rendered.html,
-        cacheControl: INDEXABLE_CACHE_CONTROL,
+        cacheControl: search ? 'no-store' : INDEXABLE_CACHE_CONTROL,
       });
     } catch (err) {
       return handleSsrError(res, next, err, routeKey);
@@ -653,8 +728,9 @@ export const seoPageController = {
    * GET /services/:slug
    */
   async renderServiceDetail(req, res, next) {
-    const { routeKey } = parseRouteParts(req);
-    const cleanSlug = String(req.params.slug || '').toLowerCase().trim();
+    const { pathname, search, routeKey } = parseRouteParts(req);
+    const rawSlug = String(req.params.slug || '').trim();
+    const cleanSlug = rawSlug.toLowerCase();
     try {
       if (!ensureDbConnected(res, routeKey)) return;
 
@@ -683,7 +759,13 @@ export const seoPageController = {
           statusCode: 404,
           html: rendered404.html,
           cacheControl: 'no-store',
+          xRobotsTag: 'noindex, nofollow',
         });
+      }
+
+      if ((pathname.length > 1 && pathname.endsWith('/')) || rawSlug !== service.slug) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.redirect(301, `/services/${service.slug}${search}`);
       }
 
       let providers = [];
@@ -721,11 +803,70 @@ export const seoPageController = {
       return sendSsrHtml(res, {
         statusCode: 200,
         html: rendered.html,
-        cacheControl: INDEXABLE_CACHE_CONTROL,
+        cacheControl: search ? 'no-store' : INDEXABLE_CACHE_CONTROL,
       });
     } catch (err) {
       return handleSsrError(res, next, err, routeKey);
     }
+  },
+
+  /**
+   * Unmatched non-API browser GET fallback -> SSR NotFoundPage with true HTTP 404.
+   */
+  async renderNotFound(req, res, next) {
+    const { pathname, routeKey } = parseRouteParts(req);
+    try {
+      let categories = CANONICAL_MAIN_CATEGORIES;
+      try {
+        categories = await categoryService.getPublicCategories({ readOnly: true });
+      } catch (dbErr) {
+        logger.warn(`SSR 404 failed loading categories (${routeKey}); using canonical fallback`, {
+          error: dbErr.message,
+        });
+      }
+
+      const normalizedPath = normalizeRouteKey(pathname, '');
+      let validUri = true;
+      try {
+        decodeURI(normalizedPath);
+      } catch {
+        validUri = false;
+      }
+
+      // Guard React frontend-only static routes hit directly on backend so they never emit 200-page canonicals on 404.
+      const safeRouteKey =
+        !validUri || REACT_STATIC_ONLY_PATHS.has(normalizedPath.toLowerCase()) ? '/404' : routeKey;
+
+      const year = new Date().getUTCFullYear();
+      const rendered = await seoRenderService.renderPage({
+        routeKey: safeRouteKey,
+        ssrData: {
+          route: safeRouteKey,
+          year,
+          categories,
+          page: {
+            type: 'not_found',
+            status: 'not_found',
+          },
+        },
+      });
+
+      return sendSsrHtml(res, {
+        statusCode: 404,
+        html: rendered.html,
+        cacheControl: 'no-store',
+        xRobotsTag: 'noindex, nofollow',
+      });
+    } catch (err) {
+      return handleSsrError(res, next, err, routeKey);
+    }
+  },
+
+  renderNotFoundIfBrowserHtml(req, res, next) {
+    if (!shouldRenderHtmlNotFound(req)) {
+      return next();
+    }
+    return seoPageController.renderNotFound(req, res, next);
   },
 };
 

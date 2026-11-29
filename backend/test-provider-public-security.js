@@ -732,6 +732,50 @@ async function run() {
       return true;
     });
 
+    await assertTest('GET /api/v1/providers & suggestions exclude sample providers before pagination while rejecting absent-isDevSample unverified docs', async () => {
+      const sampleProv = makeLeakyProvider(77, {
+        businessName: 'Newest Civil Sample Listing',
+        slug: 'newest-civil-sample-listing',
+        verificationStatus: 'VERIFIED',
+        publicationStatus: 'PUBLISHED',
+        isDeleted: false,
+        isDevSample: true,
+        publishedAt: '2026-12-31T00:00:00.000Z',
+      });
+      const absentSampleUnverified = makeLeakyProvider(78, {
+        businessName: 'Unverified Legacy No-Flag Engineering',
+        slug: 'unverified-legacy-no-flag',
+        verificationStatus: 'UNVERIFIED',
+        publicationStatus: 'PUBLISHED',
+        isDeleted: false,
+        publishedAt: '2026-12-30T00:00:00.000Z',
+      });
+      delete absentSampleUnverified.isDevSample;
+
+      providersStore.push(sampleProv, absentSampleUnverified);
+      try {
+        const page1Res = await makeRequest(baseUrl, '/api/v1/providers?page=1&limit=1');
+        if (page1Res.status !== 200) return `Expected 200, got ${page1Res.status}`;
+        const list = page1Res.body?.data?.providers || [];
+        if (page1Res.body?.data?.total !== 2 || list.length !== 1) {
+          return `Sample/unverified leaked into total/page1: total=${page1Res.body?.data?.total}, len=${list.length}`;
+        }
+        if (list[0].slug === 'newest-civil-sample-listing' || list[0].slug === 'unverified-legacy-no-flag') {
+          return `Sample or unverified provider occupied page 1 slot: ${list[0].slug}`;
+        }
+
+        const sugRes = await makeRequest(baseUrl, '/api/v1/providers/suggestions?q=Civil');
+        if (sugRes.status !== 200) return `Expected 200 on suggestions, got ${sugRes.status}`;
+        const sugSlugs = (sugRes.body?.data?.providers || []).map((p) => p.slug);
+        if (sugSlugs.includes('newest-civil-sample-listing') || sugSlugs.includes('unverified-legacy-no-flag')) {
+          return `Sample/unverified leaked into suggestions: ${sugSlugs.join(', ')}`;
+        }
+        return true;
+      } finally {
+        providersStore.splice(-2, 2);
+      }
+    });
+
     await assertTest('Private Admin & Provider Portal endpoints reject unauthenticated callers with HTTP 401', async () => {
       const adminRes = await makeRequest(baseUrl, '/api/v1/admin/providers');
       if (adminRes.status !== 401) return `Expected 401 on admin/providers, got ${adminRes.status}`;

@@ -202,6 +202,10 @@ const providerSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    isDevSample: {
+      type: Boolean,
+      default: false,
+    },
     isDeleted: {
       type: Boolean,
       default: false,

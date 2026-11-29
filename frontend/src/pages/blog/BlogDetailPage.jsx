@@ -257,11 +257,11 @@ export default function BlogDetailPage() {
               </div>
 
               <h1 className="text-2xl sm:text-4xl font-extrabold text-primary tracking-tight leading-tight mb-4">
-                {article.title}
+                {normalizeBrandText(article.title)}
               </h1>
 
               <p className="text-text-muted text-base sm:text-lg leading-relaxed mb-6 font-medium">
-                {article.excerpt}
+                {normalizeBrandText(article.excerpt)}
               </p>
 
               {/* Author & Meta bar */}

@@ -156,5 +156,11 @@ export const services = [
   },
 ];
 
-export const getServiceBySlug = (slug) => services.find((s) => s.slug === slug);
-export const getServicesByCategory = (categorySlug) => services.filter((s) => s.categorySlug === categorySlug);
+export const getServiceBySlug = (slug) => {
+  const clean = String(slug || '').toLowerCase().trim();
+  return services.find((s) => s.slug === clean) || null;
+};
+export const getServicesByCategory = (categorySlug) => {
+  const clean = String(categorySlug || '').toLowerCase().trim();
+  return services.filter((s) => s.categorySlug === clean);
+};

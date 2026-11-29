@@ -300,6 +300,25 @@ async function runTests() {
         ogUrl: document.querySelector('meta[property="og:url"]')?.getAttribute('content') || null,
         robots: document.querySelector('meta[name="robots"]')?.getAttribute('content') || null,
         h1: document.querySelector('h1')?.textContent?.trim() || null,
+        hasH2BeforeFirstH3: (() => {
+          const h2 = document.querySelector('h2');
+          const h3 = document.querySelector('h3');
+          if (!h3) return true;
+          if (!h2) return false;
+          return Boolean(h2.compareDocumentPosition(h3) & Node.DOCUMENT_POSITION_FOLLOWING);
+        })(),
+        navHasServices: Boolean(document.querySelector('header nav a[href="/services"]')),
+        hrefs: Array.from(document.querySelectorAll('main a[href]')).map((a) => ({
+          href: a.getAttribute('href'),
+          text: a.textContent?.trim() || '',
+        })),
+        jsonLds: Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map((s) => {
+          try {
+            return JSON.parse(s.textContent || '{}');
+          } catch {
+            return null;
+          }
+        }).filter(Boolean),
         jsonLdCount: document.querySelectorAll('script[type="application/ld+json"]').length,
       }));
 
@@ -310,8 +329,54 @@ async function runTests() {
       if (dom.ogUrl !== expectedCanonical) failures.push(`${routePath}: DOM og:url=${dom.ogUrl}`);
       if (!dom.h1) failures.push(`${routePath}: missing <h1> in hydrated DOM`);
       if (dom.robots) failures.push(`${routePath}: unexpected robots meta=${dom.robots}`);
+      if (!dom.navHasServices) failures.push(`${routePath}: missing primary Navbar link to /services`);
+      if ((routePath === '/categories' || routePath === '/services') && !dom.hasH2BeforeFirstH3) {
+        failures.push(`${routePath}: heading hierarchy skipped (found <h3> without preceding <h2>)`);
+      }
       if (/Services Services/i.test(dom.title)) {
         failures.push(`${routePath}: duplicate "Services Services" in title="${dom.title}"`);
+      }
+      if (routePath === '/') {
+        const exploreAll = dom.hrefs.find((l) => l.text.includes('Explore All Services'));
+        if (!exploreAll || exploreAll.href !== '/services') {
+          failures.push(`/: Explore All Services points to "${exploreAll?.href}" instead of "/services"`);
+        }
+        const noindexPopular = dom.hrefs.filter((l) => l.href.startsWith('/providers?service='));
+        if (noindexPopular.length > 0) {
+          failures.push(`/: found noindex popular links: ${JSON.stringify(noindexPopular)}`);
+        }
+        if (!dom.hrefs.some((l) => l.href === '/services/interior-design')) {
+          failures.push('/: missing canonical /services/interior-design popular link');
+        }
+      }
+      if (routePath === '/services/interior-design') {
+        if (dom.title !== 'Interior Design Services in India — Dealsathi') {
+          failures.push(`/services/interior-design: expected authored metaTitle, got "${dom.title}"`);
+        }
+        if (dom.hrefs.some((l) => l.href.startsWith('/providers?search='))) {
+          failures.push('/services/interior-design: found noindex /providers?search= link');
+        }
+        if (!dom.hrefs.some((l) => l.href === '/providers?category=home-construction&subcategory=interior-design')) {
+          failures.push('/services/interior-design: missing canonical subcategory providers link');
+        }
+        const svcLd = dom.jsonLds.find((s) => s['@type'] === 'Service');
+        if (
+          !svcLd ||
+          svcLd.serviceType !== 'Interior Design' ||
+          svcLd.category !== 'Home & Construction' ||
+          !Array.isArray(svcLd.areaServed) ||
+          !svcLd.areaServed.some((a) => a['@type'] === 'Place' && a.name === 'Mumbai') ||
+          svcLd.aggregateRating ||
+          svcLd.offers
+        ) {
+          failures.push(`/services/interior-design: unexpected Service JSON-LD ${JSON.stringify(svcLd)}`);
+        }
+      }
+      if (routePath === '/services/website-development') {
+        const svcLd = dom.jsonLds.find((s) => s['@type'] === 'Service');
+        if (!svcLd || svcLd.serviceType !== 'Website Development' || svcLd.areaServed?.['@type'] !== 'Country' || svcLd.areaServed?.name !== 'India') {
+          failures.push(`/services/website-development: unexpected Service JSON-LD ${JSON.stringify(svcLd)}`);
+        }
       }
 
       const expectsJsonLd =
@@ -527,6 +592,26 @@ async function runTests() {
       await setupBrowserMocks(page);
       const issues = attachIssueListeners(page);
       await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
+      await page.click('nav a[href="/services"]');
+      await page.waitForTimeout(200);
+      const svcCanon = await page.locator('link[rel="canonical"]').getAttribute('href');
+      await page.click('button:has-text("Business & Property")');
+      await page.waitForTimeout(150);
+      const emptyTitle = await page.locator('main h3').first().textContent();
+      const hasCatLink = await page.locator('main a[href="/categories/business-property"]').count();
+      await page.click('button:has-text("Show All Curated Services")');
+      await page.waitForTimeout(150);
+      const resetCardCount = await page.locator('main h3').count();
+      if (
+        svcCanon !== 'https://dealsathi.in/services' ||
+        !String(emptyTitle || '').includes('No Curated Service Guides Yet for Business & Property') ||
+        hasCatLink < 1 ||
+        resetCardCount < 4
+      ) {
+        failures.push(
+          `/services filter/empty-state mismatch: svcCanon=${svcCanon}, emptyTitle=${emptyTitle}, hasCatLink=${hasCatLink}, resetCardCount=${resetCardCount}`
+        );
+      }
       await page.click('nav a[href="/categories"]');
       await page.waitForTimeout(250);
       const c1 = await page.locator('link[rel="canonical"]').getAttribute('href');

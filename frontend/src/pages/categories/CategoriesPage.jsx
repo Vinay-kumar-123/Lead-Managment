@@ -56,13 +56,21 @@ export default function CategoriesPage() {
         </div>
 
         {/* 5 Category Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 mb-16">
-          {categories.map((category) => (
-            <div key={category.id} className="h-full">
-              <CategoryCard category={category} />
-            </div>
-          ))}
-        </div>
+        <section aria-labelledby="categories-verticals-heading" className="mb-16">
+          <h2
+            id="categories-verticals-heading"
+            className="text-xl sm:text-2xl font-bold text-primary mb-6"
+          >
+            Five Core Marketplace Verticals
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+            {categories.map((category) => (
+              <div key={category.id} className="h-full">
+                <CategoryCard category={category} />
+              </div>
+            ))}
+          </div>
+        </section>
 
         {/* Informational Callout */}
         <div className="bg-white rounded-xl border border-border/80 p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">

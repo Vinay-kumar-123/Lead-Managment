@@ -51,31 +51,32 @@ async function assertTest(label, fn) {
   }
 }
 
-function makeRequest(baseUrl, reqPath, { headers = {} } = {}) {
+function makeRequest(baseUrl, reqPath, { method = 'GET', headers = {} } = {}) {
   return new Promise((resolve, reject) => {
     const url = new URL(reqPath, baseUrl);
-    http
-      .get(
-        {
-          hostname: url.hostname,
-          port: url.port,
-          path: url.pathname + url.search,
-          headers,
-        },
-        (res) => {
-          const chunks = [];
-          res.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
-          res.on('end', () => {
-            const raw = Buffer.concat(chunks).toString('utf8');
-            resolve({
-              status: res.statusCode,
-              headers: res.headers,
-              body: raw,
-            });
+    const req = http.request(
+      {
+        hostname: url.hostname,
+        port: url.port,
+        path: url.pathname + url.search,
+        method,
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            body: raw,
           });
-        }
-      )
-      .on('error', reject);
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end();
   });
 }
 
@@ -456,15 +457,37 @@ async function run() {
 
   const blogsStore = [];
   for (let i = 1; i <= 11; i++) {
-    blogsStore.push({
+      const contentBody =
+        i === 2
+          ? [
+              '# Demoted Heading Should Be H2',
+              '## Section Heading 2',
+              '### Detailed Checklist Subsection',
+              'Intro with **bold guidance**, [Internal Service](/services/interior-design), [**Bold Service Link**](/providers), **[Get Quote](/get-quote)**, and [Partner Docs](https://dealsathi.in/categories).',
+              'Unsafe checks: [BadJS](javascript:alert(1)), [BadData](data:text/html,<script>), [BadProtoRel](//evil.com), [BadBackslash](/\\evil.com).',
+              '<script>window.__xss=1</script> <img src=x onerror=alert(1)>',
+              '- Milestone **one**',
+              '- Milestone *two*',
+              '1. First ordered step',
+              '2. Second ordered step',
+            ].join('\n\n')
+          : `## Section Heading ${i}\n\nCheck [Interior Service](/services/interior-design) and [Unsafe](javascript:alert(1)).\n\n- Milestone **one**\n- Milestone *two*`;
+      blogsStore.push({
       _id: oid(100 + i),
       title: `Residential Interior Planning Part ${i}`,
       slug: `residential-interior-planning-${i}`,
       excerpt: `Structured planning framework #${i} for homeowners.`,
-      content: `## Section Heading ${i}\n\nCheck [Interior Service](/services/interior-design) and [Unsafe](javascript:alert(1)).\n\n- Milestone **one**\n- Milestone *two*`,
+      content: contentBody,
       category: 'Home & Construction',
       tags: ['Interior Design', 'Budgeting'],
-      coverImage: '',
+      coverImage:
+        i === 2
+          ? 'javascript:alert(1)'
+          : i === 3
+            ? '/\\evil.com/steal.png'
+            : i === 4
+              ? '/custom-cover.png'
+              : '',
       readingTimeMinutes: 5,
       status: 'published',
       isDeleted: false,
@@ -669,6 +692,9 @@ async function run() {
         isMain: false,
         isActive: true,
         isDeleted: false,
+        deletedBy: 'INTERNAL_CAT_ADMIN_SHOULD_NOT_LEAK',
+        deleteReason: 'INTERNAL_CAT_REASON_SHOULD_NOT_LEAK',
+        deletedAt: new Date('2026-03-01T00:00:00Z'),
       });
     }
   }
@@ -1418,6 +1444,611 @@ async function run() {
         }
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+      return true;
+    });
+
+    console.log('\n── 6. Real SSR HTTP 404 Handling & API/Route Isolation ──');
+
+    const assertHtml404Response = (res, label) => {
+      if (res.status !== 404) return `${label}: expected HTTP 404, got ${res.status}`;
+      const contentType = String(res.headers['content-type'] || '').toLowerCase();
+      if (!contentType.includes('text/html')) {
+        return `${label}: expected text/html content-type, got "${contentType}"`;
+      }
+      const xRobots = String(res.headers['x-robots-tag'] || '').toLowerCase();
+      if (!xRobots.includes('noindex') || !xRobots.includes('nofollow')) {
+        return `${label}: missing X-Robots-Tag noindex, nofollow (got "${res.headers['x-robots-tag']}")`;
+      }
+      if (!String(res.headers['cache-control'] || '').includes('no-store')) {
+        return `${label}: expected Cache-Control: no-store, got "${res.headers['cache-control']}"`;
+      }
+      if (!res.body.includes('<meta name="robots" content="noindex, nofollow" />')) {
+        return `${label}: missing <meta name="robots" content="noindex, nofollow" />`;
+      }
+      if (/<link\b[^>]*rel=["']canonical["']/i.test(res.body) || /property=["']og:url["']/i.test(res.body)) {
+        return `${label}: 404 HTML must not emit canonical or og:url`;
+      }
+      if (!res.body.includes('<title>Page Not Found (404) — Dealsathi</title>')) {
+        return `${label}: missing NotFoundPage <title>`;
+      }
+      if (!res.body.includes('Page Not Found')) {
+        return `${label}: missing NotFoundPage content`;
+      }
+      const ogTitles = res.body.match(/property=["']og:title["']/gi) || [];
+      const twitterTitles = res.body.match(/name=["']twitter:title["']/gi) || [];
+      if (ogTitles.length !== 1 || twitterTitles.length !== 1) {
+        return `${label}: unexpected OG/Twitter tag count (${ogTitles.length}/${twitterTitles.length})`;
+      }
+      if (res.body.includes('data-ssr-mode="csr-mismatch"')) {
+        return `${label}: unexpected csr-mismatch build state`;
+      }
+      return true;
+    };
+
+    await assertTest('Unmatched browser GET routes (top-level, nested, query-string, encoded) return real SSR HTML 404 with noindex and zero canonical', async () => {
+      const cases = [
+        { path: '/non-existent-audit-path-999', label: 'top-level unknown' },
+        { path: '/missing-section/deep/page-404', label: 'nested unknown' },
+        {
+          path: '/non-existent-audit-path-999?category=home-construction&search=Architect&page=1',
+          label: 'unknown with query params',
+        },
+        { path: '/unknown%20path%20404', label: 'percent-encoded unknown' },
+        { path: '/about', label: 'frontend static path on backend 404' },
+      ];
+      for (const tc of cases) {
+        const res = await makeRequest(baseUrl, tc.path, {
+          headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+        });
+        const check = assertHtml404Response(res, tc.label);
+        if (check !== true) return check;
+        if (tc.label !== 'frontend static path on backend 404') {
+          if (!res.body.includes(`data-ssr-build="${manifest.buildId}"`)) {
+            return `${tc.label}: missing matching data-ssr-build="${manifest.buildId}"`;
+          }
+        }
+      }
+      const malformedRes = await makeRequest(baseUrl, '/%E0%A4%A', {
+        headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+      });
+      if (malformedRes.status !== 400 && malformedRes.status !== 404) {
+        return `malformed percent encoding: expected 400 or 404 (not 200/500), got ${malformedRes.status}`;
+      }
+      return true;
+    });
+
+    await assertTest('Existing invalid-slug 404s, API/JSON/non-GET 404s, /health, /sitemap.xml, and /seo-probe/* remain completely intact', async () => {
+      const invalidEntitySlugs = [
+        '/blog/invalid-non-existent-blog-slug-audit-999',
+        '/providers/invalid-non-existent-provider-slug-audit-999',
+        '/categories/invalid-non-existent-category-slug-audit-999',
+        '/services/invalid-non-existent-service-slug-audit-999',
+      ];
+      for (const route of invalidEntitySlugs) {
+        const res = await makeRequest(baseUrl, route);
+        if (
+          res.status !== 404 ||
+          !res.body.includes('noindex, nofollow') ||
+          !String(res.headers['cache-control'] || '').includes('no-store')
+        ) {
+          return `Invalid slug ${route} failed expected 404/noindex/no-store (${res.status})`;
+        }
+      }
+
+      const json404Cases = [
+        { path: '/api/v1/unknown', method: 'GET', headers: {} },
+        {
+          path: '/api/v1/unknown',
+          method: 'GET',
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+        },
+        {
+          path: '/non-existent-audit-path-999',
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        },
+        { path: '/admin/non-existent-portal-page', method: 'GET', headers: { Accept: 'text/html' } },
+        { path: '/non-existent-audit-path-999', method: 'POST', headers: { Accept: 'text/html' } },
+        { path: '/missing-asset.json', method: 'GET', headers: { Accept: '*/*' } },
+      ];
+      for (const tc of json404Cases) {
+        const res = await makeRequest(baseUrl, tc.path, { method: tc.method, headers: tc.headers });
+        const ct = String(res.headers['content-type'] || '').toLowerCase();
+        if (res.status !== 404 || !ct.includes('application/json')) {
+          return `Expected JSON 404 for ${tc.method} ${tc.path}, got ${res.status} (${ct})`;
+        }
+        const parsed = JSON.parse(res.body);
+        if (parsed.success !== false) {
+          return `Expected success=false JSON 404 body for ${tc.path}`;
+        }
+      }
+
+      const healthRes = await makeRequest(baseUrl, '/health');
+      if (healthRes.status !== 200 || JSON.parse(healthRes.body).status !== 'ok') {
+        return `Unexpected /health response: ${healthRes.status}`;
+      }
+      const sitemapRes = await makeRequest(baseUrl, '/sitemap.xml');
+      if (sitemapRes.status !== 200 || !String(sitemapRes.headers['content-type'] || '').includes('xml')) {
+        return `Unexpected /sitemap.xml response: ${sitemapRes.status}`;
+      }
+      const probe200 = await makeRequest(baseUrl, '/seo-probe/status-200');
+      const probe301 = await makeRequest(baseUrl, '/seo-probe/status-301');
+      if (probe200.status !== 200 || probe301.status !== 301) {
+        return `Unexpected /seo-probe statuses: ${probe200.status}/${probe301.status}`;
+      }
+      return true;
+    });
+
+    console.log('\n── 7. P0 Blog Crawler Parity, defaultBlogs Detail Fail-Closed & Markdown XSS Hardening ──');
+
+    await assertTest('Published blog returns equivalent SEO HTML, Article JSON-LD, Markdown hierarchy, internal links, and XSS sanitization across Googlebot, browser, and /render/blog', async () => {
+      const targetPath = '/blog/residential-interior-planning-2';
+      const botRes = await makeRequest(baseUrl, targetPath, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' },
+      });
+      const browserRes = await makeRequest(baseUrl, targetPath, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      });
+      const legacyRes = await makeRequest(baseUrl, '/render/blog/residential-interior-planning-2', {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' },
+      });
+
+      for (const [name, res] of [
+        ['Googlebot /blog/:slug', botRes],
+        ['Browser /blog/:slug', browserRes],
+        ['Legacy /render/blog/:slug', legacyRes],
+      ]) {
+        if (res.status !== 200) return `${name}: expected 200, got ${res.status}`;
+        if (!res.body.includes('<title>Residential Interior Planning Part 2 — Dealsathi</title>')) {
+          return `${name}: missing expected <title>`;
+        }
+        if (!res.body.includes('Structured planning framework #2 across India.')) {
+          return `${name}: missing expected meta description`;
+        }
+        if (!res.body.includes('<link rel="canonical" href="https://dealsathi.in/blog/residential-interior-planning-2" />')) {
+          return `${name}: missing self-referencing canonical`;
+        }
+        if (
+          !res.body.includes('property="og:type" content="article"') ||
+          !res.body.includes('name="twitter:card" content="summary_large_image"')
+        ) {
+          return `${name}: missing OG or Twitter article metadata`;
+        }
+        if (!res.body.includes('property="og:image" content="https://dealsathi.in/dealsathi-logo.png"')) {
+          return `${name}: unsafe javascript: coverImage did not fall back safely to logo`;
+        }
+        const lds = extractJsonLdArray(res.body);
+        const articleLd = lds.find((x) => x['@type'] === 'Article');
+        if (!articleLd || articleLd.mainEntityOfPage?.['@id'] !== 'https://dealsathi.in/blog/residential-interior-planning-2') {
+          return `${name}: invalid or missing Article JSON-LD`;
+        }
+
+        // Semantic H2/H3, lists, bold, internal/external links parity + XSS safety
+        const contentSection = res.body.split('<script id="__DEALSATHI_SSR_DATA__"')[0];
+        for (const required of [
+          '<h2',
+          'Demoted Heading Should Be H2',
+          'Section Heading 2',
+          '<h3',
+          'Detailed Checklist Subsection',
+          '<ul',
+          '<ol',
+          '<strong',
+          'bold guidance',
+          'href="/services/interior-design"',
+          'href="/providers"',
+          'href="/get-quote"',
+          'href="https://dealsathi.in/categories"',
+        ]) {
+          if (!contentSection.includes(required)) {
+            return `${name}: missing rendered Markdown structure "${required}"`;
+          }
+        }
+
+        for (const forbidden of [
+          'href="javascript:',
+          'href="data:',
+          'href="//evil.com',
+          'href="/\\evil.com',
+          '<script>window.__xss=1</script>',
+          '<img src=x',
+        ]) {
+          if (contentSection.includes(forbidden)) {
+            return `${name}: unsafe XSS/URL markup survived into rendered HTML: ${forbidden}`;
+          }
+        }
+        if (!contentSection.includes('BadBackslash') || !contentSection.includes('&lt;script&gt;window.__xss=1&lt;/script&gt;')) {
+          return `${name}: expected sanitized label text and escaped script tag`;
+        }
+      }
+      return true;
+    });
+
+    await assertTest('Detail endpoints fail closed (503 + no defaultBlogs resurrection) when DB is disconnected, while /api/v1/blogs escapes category regex & preserves offline list preview', async () => {
+      // Safe category regex metacharacter check while DB connected
+      const badRegexRes = await makeRequest(
+        baseUrl,
+        `/api/v1/blogs?category=${encodeURIComponent('Home & (Draft) [v1]+')}`
+      );
+      if (badRegexRes.status !== 200 || !Array.isArray(JSON.parse(badRegexRes.body).data?.blogs)) {
+        return `Expected 200 safe empty array for regex-metachar category, got ${badRegexRes.status}`;
+      }
+      const listRes = await makeRequest(baseUrl, '/api/v1/blogs');
+      if (listRes.body.includes('INTERNAL_ADMIN_SHOULD_NOT_LEAK') || listRes.body.includes('INTERNAL_REASON_SHOULD_NOT_LEAK')) {
+        return 'GET /api/v1/blogs leaked internal deletion fields';
+      }
+
+      // Now simulate DB disconnection: detail endpoints must return 503 and NEVER resurrect defaultBlogs
+      setDbState(0);
+      try {
+        for (const detailPath of [
+          '/blog/how-to-choose-interior-designer',
+          '/render/blog/how-to-choose-interior-designer',
+          '/api/v1/blogs/how-to-choose-interior-designer',
+        ]) {
+          const dRes = await makeRequest(baseUrl, detailPath);
+          if (dRes.status !== 503 || !String(dRes.headers['cache-control'] || '').includes('no-store')) {
+            return `Detail endpoint ${detailPath} when DB disconnected returned ${dRes.status} (expected 503 + no-store)`;
+          }
+          if (dRes.body.includes('45 to 75 working days')) {
+            return `Detail endpoint ${detailPath} resurrected hardcoded defaultBlogs body while DB disconnected`;
+          }
+        }
+
+        // Preserve intentional offline fallback in /api/v1/blogs list (without exposing article content)
+        const offlineList = await makeRequest(baseUrl, '/api/v1/blogs');
+        if (offlineList.status !== 200) {
+          return `Expected offline list preview 200 on /api/v1/blogs, got ${offlineList.status}`;
+        }
+        const parsedList = JSON.parse(offlineList.body);
+        if (!Array.isArray(parsedList.data?.blogs) || parsedList.data.blogs.length === 0) {
+          return 'Expected safe disconnected list preview on /api/v1/blogs';
+        }
+        if (parsedList.data.blogs.some((b) => Object.prototype.hasOwnProperty.call(b, 'content'))) {
+          return 'Offline list preview unexpectedly exposed full article content';
+        }
+      } finally {
+        setDbState(1);
+      }
+      return true;
+    });
+
+    await assertTest('SSR 404 stays 404 when DB is offline or Category lookup rejects, HEAD unknown returns 404 headers, missing shell fails 503, DB blog list failure returns 503, and backslash vs relative coverImage sanitize properly', async () => {
+      // 1. Unknown HTML GET when MongoDB is disconnected -> still HTTP 404 HTML + noindex + no-store
+      setDbState(0);
+      try {
+        const offline404 = await makeRequest(baseUrl, '/non-existent-offline-audit', {
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+        });
+        const checkOffline = assertHtml404Response(offline404, 'DB-offline unknown HTML 404');
+        if (checkOffline !== true) return checkOffline;
+      } finally {
+        setDbState(1);
+      }
+
+      // 2. Category service rejection during HTML 404 rendering -> falls back to canonical seed & still HTTP 404 HTML
+      simulatedDbError = true;
+      try {
+        const catErr404 = await makeRequest(baseUrl, '/non-existent-cat-err-audit', {
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+        });
+        const checkCatErr = assertHtml404Response(catErr404, 'Category-rejection unknown HTML 404');
+        if (checkCatErr !== true) return checkCatErr;
+
+        // 5. Blog list DB query failure while DB connected -> fail closed 503 + Cache-Control: no-store
+        const listDbErr = await makeRequest(baseUrl, '/api/v1/blogs');
+        if (
+          listDbErr.status !== 503 ||
+          !String(listDbErr.headers['cache-control'] || '').includes('no-store')
+        ) {
+          return `Expected 503 + no-store on GET /api/v1/blogs DB failure, got ${listDbErr.status} (${listDbErr.headers['cache-control']})`;
+        }
+      } finally {
+        simulatedDbError = false;
+      }
+
+      // 4. HEAD unknown route returns 404 + X-Robots-Tag: noindex, nofollow + Cache-Control: no-store + text/html
+      const headUnknown = await makeRequest(baseUrl, '/non-existent-audit-path-999', {
+        method: 'HEAD',
+        headers: { Accept: 'text/html,application/xhtml+xml' },
+      });
+      if (
+        headUnknown.status !== 404 ||
+        !String(headUnknown.headers['content-type'] || '').toLowerCase().includes('text/html') ||
+        !String(headUnknown.headers['x-robots-tag'] || '').toLowerCase().includes('noindex') ||
+        !String(headUnknown.headers['x-robots-tag'] || '').toLowerCase().includes('nofollow') ||
+        !String(headUnknown.headers['cache-control'] || '').includes('no-store')
+      ) {
+        return `HEAD /non-existent-audit-path-999 failed expected headers: status=${headUnknown.status}, headers=${JSON.stringify(headUnknown.headers)}`;
+      }
+
+      // 6 & 7. Unsafe backslash coverImage rejected -> logo fallback; valid relative coverImage preserved across SSR & legacy /render/blog
+      const unsafeBackslashSsr = await makeRequest(baseUrl, '/blog/residential-interior-planning-3');
+      const unsafeBackslashLegacy = await makeRequest(baseUrl, '/render/blog/residential-interior-planning-3');
+      for (const [label, res] of [
+        ['SSR backslash coverImage', unsafeBackslashSsr],
+        ['Legacy backslash coverImage', unsafeBackslashLegacy],
+      ]) {
+        if (res.status !== 200) return `${label}: expected 200, got ${res.status}`;
+        const headAndDom = res.body.split('<script id="__DEALSATHI_SSR_DATA__"')[0];
+        if (headAndDom.includes('evil.com/steal.png')) {
+          return `${label}: unsafe backslash coverImage leaked into head/DOM`;
+        }
+        if (!headAndDom.includes('property="og:image" content="https://dealsathi.in/dealsathi-logo.png"')) {
+          return `${label}: expected fallback to dealsathi-logo.png on og:image`;
+        }
+        if (!headAndDom.includes('name="twitter:image" content="https://dealsathi.in/dealsathi-logo.png"')) {
+          return `${label}: expected fallback to dealsathi-logo.png on twitter:image`;
+        }
+        const articleLd = extractJsonLdArray(headAndDom).find((x) => x['@type'] === 'Article');
+        if (articleLd?.image !== 'https://dealsathi.in/dealsathi-logo.png') {
+          return `${label}: expected fallback dealsathi-logo.png in Article JSON-LD image, got ${articleLd?.image}`;
+        }
+      }
+
+      const validRelativeSsr = await makeRequest(baseUrl, '/blog/residential-interior-planning-4');
+      const validRelativeLegacy = await makeRequest(baseUrl, '/render/blog/residential-interior-planning-4');
+      for (const [label, res] of [
+        ['SSR relative coverImage', validRelativeSsr],
+        ['Legacy relative coverImage', validRelativeLegacy],
+      ]) {
+        if (res.status !== 200) return `${label}: expected 200, got ${res.status}`;
+        if (!res.body.includes('property="og:image" content="https://dealsathi.in/custom-cover.png"')) {
+          return `${label}: valid relative coverImage not resolved on og:image`;
+        }
+        if (!res.body.includes('name="twitter:image" content="https://dealsathi.in/custom-cover.png"')) {
+          return `${label}: valid relative coverImage not resolved on twitter:image`;
+        }
+        const articleLd = extractJsonLdArray(res.body).find((x) => x['@type'] === 'Article');
+        if (articleLd?.image !== 'https://dealsathi.in/custom-cover.png') {
+          return `${label}: expected https://dealsathi.in/custom-cover.png in Article JSON-LD image, got ${articleLd?.image}`;
+        }
+      }
+
+      // 3. Missing /_spa.html fails closed with 503 + no-store on unknown HTML route
+      shellMode = 'missing';
+      _resetShellCacheForTest();
+      installMockShellFetcher();
+      try {
+        const missingShell404 = await makeRequest(baseUrl, '/non-existent-audit-path-999', {
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+        });
+        if (
+          missingShell404.status !== 503 ||
+          !String(missingShell404.headers['cache-control'] || '').includes('no-store')
+        ) {
+          return `Expected 503 + no-store when /_spa.html missing on unknown HTML route, got ${missingShell404.status}`;
+        }
+      } finally {
+        shellMode = 'valid';
+        _resetShellCacheForTest();
+        installMockShellFetcher();
+      }
+      return true;
+    });
+
+    console.log('\n── 8. Step 3 Phase A: Category & Service SEO, Schema, Hygiene & Query Hardening ──');
+
+    await assertTest('Phase A: Homepage & Service links, authored metaTitle, heading hierarchy, and grounded Service JSON-LD', async () => {
+      const catList = await makeRequest(baseUrl, '/categories');
+      if (catList.status !== 200) return `Expected 200 on /categories, got ${catList.status}`;
+      const catHeadDom = catList.body.split('<script id="__DEALSATHI_SSR_DATA__"')[0];
+      const catH2Pos = catHeadDom.indexOf('<h2');
+      const catH3Pos = catHeadDom.indexOf('<h3');
+      if (catH2Pos === -1 || catH3Pos === -1 || catH2Pos > catH3Pos) {
+        return `Invalid heading hierarchy on /categories (h2=${catH2Pos}, h3=${catH3Pos})`;
+      }
+
+      const svcList = await makeRequest(baseUrl, '/services');
+      if (svcList.status !== 200) return `Expected 200 on /services, got ${svcList.status}`;
+      const svcHeadDom = svcList.body.split('<script id="__DEALSATHI_SSR_DATA__"')[0];
+      const svcH2Pos = svcHeadDom.indexOf('<h2');
+      const svcH3Pos = svcHeadDom.indexOf('<h3');
+      if (svcH2Pos === -1 || svcH3Pos === -1 || svcH2Pos > svcH3Pos) {
+        return `Invalid heading hierarchy on /services (h2=${svcH2Pos}, h3=${svcH3Pos})`;
+      }
+      if (!svcHeadDom.includes('href="/services"') || !catHeadDom.includes('href="/services"')) {
+        return 'Missing Navbar link href="/services" in SSR DOM';
+      }
+
+      const svcDetail = await makeRequest(baseUrl, '/services/interior-design');
+      if (svcDetail.status !== 200) return `Expected 200 on /services/interior-design, got ${svcDetail.status}`;
+      const svcDetailHeadDom = svcDetail.body.split('<script id="__DEALSATHI_SSR_DATA__"')[0];
+      if (!svcDetailHeadDom.includes('<title>Interior Design Services in India — Dealsathi</title>')) {
+        return 'ServiceDetailPage did not emit authored service.metaTitle in SSR HTML';
+      }
+      if (!svcDetailHeadDom.includes('<link rel="canonical" href="https://dealsathi.in/services/interior-design" />')) {
+        return 'Missing canonical link on /services/interior-design';
+      }
+      if (svcDetailHeadDom.includes('/providers?search=')) {
+        return 'Found inappropriate noindex /providers?search= link on /services/interior-design';
+      }
+      if (!svcDetailHeadDom.includes('/providers?category=home-construction&amp;subcategory=interior-design') && !svcDetailHeadDom.includes('/providers?category=home-construction&subcategory=interior-design')) {
+        return 'Missing canonical /providers?category=home-construction&subcategory=interior-design link';
+      }
+      const interiorLd = extractJsonLdArray(svcDetailHeadDom).find((x) => x['@type'] === 'Service');
+      if (
+        !interiorLd ||
+        interiorLd.serviceType !== 'Interior Design' ||
+        interiorLd.category !== 'Home & Construction' ||
+        !Array.isArray(interiorLd.areaServed) ||
+        !interiorLd.areaServed.some((a) => a['@type'] === 'Place' && a.name === 'Mumbai') ||
+        interiorLd.aggregateRating ||
+        interiorLd.offers
+      ) {
+        return `Unexpected Interior Design Service JSON-LD: ${JSON.stringify(interiorLd)}`;
+      }
+
+      const webDev = await makeRequest(baseUrl, '/services/website-development');
+      if (webDev.status !== 200) return `Expected 200 on /services/website-development, got ${webDev.status}`;
+      const webLd = extractJsonLdArray(webDev.body).find((x) => x['@type'] === 'Service');
+      if (!webLd || webLd.areaServed?.['@type'] !== 'Country' || webLd.areaServed?.name !== 'India') {
+        return `Unexpected Website Development areaServed: ${JSON.stringify(webLd)}`;
+      }
+
+      const emptyCat = await makeRequest(baseUrl, '/categories/business-property');
+      if (emptyCat.status !== 200) return `Expected 200 on /categories/business-property, got ${emptyCat.status}`;
+      const emptyColLd = extractJsonLdArray(emptyCat.body).find((x) => x['@type'] === 'CollectionPage');
+      if (emptyColLd?.mainEntity && Array.isArray(emptyColLd.mainEntity.itemListElement) && emptyColLd.mainEntity.itemListElement.length === 0) {
+        return `Category CollectionPage emitted empty itemListElement: ${JSON.stringify(emptyColLd)}`;
+      }
+      return true;
+    });
+
+    await assertTest('Phase A: Public Category DTO strips internal moderation/deletion keys across API and SSR payloads', async () => {
+      const apiList = await makeRequest(baseUrl, '/api/v1/categories');
+      if (apiList.status !== 200) return `Expected 200 on /api/v1/categories, got ${apiList.status}`;
+      const apiDetail = await makeRequest(baseUrl, '/api/v1/categories/home-construction');
+      if (apiDetail.status !== 200) return `Expected 200 on /api/v1/categories/home-construction, got ${apiDetail.status}`;
+      const ssrCat = await makeRequest(baseUrl, '/categories');
+      const ssrData = extractSsrDataJson(ssrCat.body);
+
+      const forbiddenKeys = [
+        'isDeleted',
+        'deletedAt',
+        'deletedBy',
+        'deleteReason',
+        'createdAt',
+        'updatedAt',
+        'totalSubcategories',
+        'activeSubcategories',
+        'inactiveSubcategories',
+      ];
+      for (const [label, payload] of [
+        ['GET /api/v1/categories', apiList.body],
+        ['GET /api/v1/categories/home-construction', apiDetail.body],
+        ['SSR #__DEALSATHI_SSR_DATA__.categories', JSON.stringify(ssrData?.categories || [])],
+      ]) {
+        if (String(payload).includes('INTERNAL_CAT_ADMIN_SHOULD_NOT_LEAK') || String(payload).includes('INTERNAL_CAT_REASON_SHOULD_NOT_LEAK')) {
+          return `${label}: leaked internal deletion audit value`;
+        }
+        for (const key of forbiddenKeys) {
+          if (new RegExp(`"${key}"\\s*:`).test(String(payload))) {
+            return `${label}: exposed forbidden moderation/timestamp field "${key}"`;
+          }
+        }
+      }
+      return true;
+    });
+
+    await assertTest('Phase A: Category & Service sample-provider DB gating excludes sample & unverified records before pagination', async () => {
+      const newestSample = {
+        _id: oid(99),
+        businessName: 'Newest Interior Sample Listing',
+        slug: 'newest-interior-sample-listing',
+        category: 'Home & Construction',
+        categorySlug: 'home-construction',
+        subcategory: 'Interior Design',
+        subcategorySlug: 'interior-design',
+        services: ['Interior Design'],
+        keywords: ['interior design'],
+        city: 'Bengaluru',
+        verificationStatus: 'VERIFIED',
+        publicationStatus: 'PUBLISHED',
+        isDeleted: false,
+        isDevSample: true,
+        publishedAt: new Date('2026-12-31T00:00:00Z'),
+      };
+      const absentSampleUnverified = {
+        _id: oid(100),
+        businessName: 'Legacy Absent Flag Unverified',
+        slug: 'legacy-absent-flag-unverified',
+        category: 'Home & Construction',
+        categorySlug: 'home-construction',
+        subcategory: 'Interior Design',
+        subcategorySlug: 'interior-design',
+        services: ['Interior Design'],
+        city: 'Bengaluru',
+        verificationStatus: 'UNVERIFIED',
+        publicationStatus: 'PUBLISHED',
+        isDeleted: false,
+        publishedAt: new Date('2026-12-30T00:00:00Z'),
+      };
+      providersStore.push(newestSample, absentSampleUnverified);
+      try {
+        const apiPaged = await makeRequest(baseUrl, '/api/v1/providers?category=home-construction&page=1&limit=1');
+        if (apiPaged.status !== 200) return `Expected 200, got ${apiPaged.status}`;
+        const parsed = JSON.parse(apiPaged.body);
+        const list = parsed.data?.providers || [];
+        if (parsed.data?.total !== 1 || list.length !== 1 || list[0].slug !== 'studio-vastu-architects') {
+          return `Pre-pagination exclusion failed: total=${parsed.data?.total}, slugs=${list.map((p) => p.slug).join(',')}`;
+        }
+
+        const svcSsr = await makeRequest(baseUrl, '/services/interior-design');
+        if (svcSsr.status !== 200) return `Expected 200 on /services/interior-design, got ${svcSsr.status}`;
+        if (svcSsr.body.includes('Newest Interior Sample Listing') || svcSsr.body.includes('Legacy Absent Flag Unverified')) {
+          return 'Sample or unverified provider leaked into /services/interior-design SSR';
+        }
+        return true;
+      } finally {
+        providersStore.splice(-2, 2);
+      }
+    });
+
+    await assertTest('Phase A: Category/Service 404 headers, trailing-slash 301s, and unexpected query handling', async () => {
+      for (const [badRoute, expectedTitleText] of [
+        ['/categories/non-existent-cat', 'Category Not Found — Dealsathi'],
+        ['/categories/non-existent-cat/', 'Category Not Found — Dealsathi'],
+        ['/services/non-existent-svc', 'Service Not Found — Dealsathi'],
+        ['/services/non-existent-svc/', 'Service Not Found — Dealsathi'],
+      ]) {
+        const res = await makeRequest(baseUrl, badRoute);
+        const xRobots = String(res.headers['x-robots-tag'] || '').toLowerCase();
+        if (
+          res.status !== 404 ||
+          !String(res.headers['content-type'] || '').toLowerCase().includes('text/html') ||
+          !xRobots.includes('noindex') ||
+          !xRobots.includes('nofollow') ||
+          !String(res.headers['cache-control'] || '').includes('no-store') ||
+          !res.body.includes('<meta name="robots" content="noindex, nofollow" />') ||
+          /<link\b[^>]*rel=["']canonical["']/i.test(res.body) ||
+          /property=["']og:url["']/i.test(res.body) ||
+          !res.body.includes(expectedTitleText)
+        ) {
+          return `${badRoute}: failed 404/noindex/no-store/headers check (status=${res.status}, x-robots=${res.headers['x-robots-tag']}, cache=${res.headers['cache-control']})`;
+        }
+      }
+
+      for (const [rawPath, expectedLoc] of [
+        ['/categories/', '/categories'],
+        ['/categories/?utm_source=meta', '/categories?utm_source=meta'],
+        ['/categories/home-construction/', '/categories/home-construction'],
+        ['/categories/Home-Construction', '/categories/home-construction'],
+        ['/services/', '/services'],
+        ['/services/?ref=nav', '/services?ref=nav'],
+        ['/services/interior-design/', '/services/interior-design'],
+        ['/services/Interior-Design', '/services/interior-design'],
+      ]) {
+        const res = await makeRequest(baseUrl, rawPath);
+        if (res.status !== 301 || res.headers.location !== expectedLoc) {
+          return `${rawPath}: expected 301 -> "${expectedLoc}", got ${res.status} -> "${res.headers.location}"`;
+        }
+      }
+
+      const headSlash = await makeRequest(baseUrl, '/services/', { method: 'HEAD' });
+      if (headSlash.status !== 301 || headSlash.headers.location !== '/services') {
+        return `HEAD /services/: expected 301 -> /services, got ${headSlash.status} -> ${headSlash.headers.location}`;
+      }
+
+      for (const [paramUrl, expectedCanonical] of [
+        ['/categories?utm_source=audit&foo=bar', 'https://dealsathi.in/categories'],
+        ['/categories/home-construction?ref=campaign', 'https://dealsathi.in/categories/home-construction'],
+        ['/services?unexpected=1', 'https://dealsathi.in/services'],
+        ['/services/interior-design?utm_medium=cpc', 'https://dealsathi.in/services/interior-design'],
+      ]) {
+        const res = await makeRequest(baseUrl, paramUrl);
+        if (res.status !== 200) return `${paramUrl}: expected 200, got ${res.status}`;
+        if (!String(res.headers['cache-control'] || '').includes('no-store')) {
+          return `${paramUrl}: expected Cache-Control: no-store for parameterized variant, got ${res.headers['cache-control']}`;
+        }
+        if (!res.body.includes(`<link rel="canonical" href="${expectedCanonical}" />`)) {
+          return `${paramUrl}: missing canonical ${expectedCanonical}`;
+        }
       }
       return true;
     });

@@ -1,85 +1,84 @@
 # Dealsathi Deployment Guide
 
-This guide details how to deploy the frontend and backend applications to independent hosting providers.
+This guide documents the active production deployment architecture for **Dealsathi** across **Render Static Site** (`dealsathi-frontend`) and **Render Web Service** (`dealsathi-backend`).
+
+> **Important:** `frontend/vercel.json` and Netlify-style `frontend/public/_redirects` header/conditional rules are **not** executed by Render Static Site. All live edge routing on `https://dealsathi.in` is controlled in **Render Dashboard -> `dealsathi-frontend` -> Redirects/Rewrites**.
 
 ---
 
-## 1. Frontend Deployment (Vercel / Netlify)
+## 1. Frontend Deployment (Render Static Site — `dealsathi-frontend`)
 
-The frontend is a static Single Page Application (SPA) built with Vite and React.
+The frontend builds:
+1. Production Vite SPA assets + prerendered static HTML under `frontend/dist/`
+2. Neutral hydration template `frontend/dist/_spa.html` stamped with deterministic `x-dealsathi-build` signature
+3. Backend SSR React bundle at `backend/ssr/entry-ssr.cjs` + `backend/ssr/ssr-manifest.json`
 
-### Recommended Providers:
-- **Vercel**
-- **Netlify**
-- **Cloudflare Pages**
+### Render Static Site Settings (`frontend/`):
+- **Root Directory**: `frontend`
+- **Build Command**: `npm install && npm run build`
+- **Publish Directory**: `dist`
+- **Canonical Production Domain**: `https://dealsathi.in`
 
-### Vercel Deployment Instructions:
-1. Link your Git repository in Vercel.
-2. Configure **Root Directory**: `frontend`.
-3. Set **Framework Preset**: `Vite`.
-4. Build Settings:
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
-   - **Install Command**: `npm install`
-5. Configure Environment Variables:
-   - `VITE_API_BASE_URL`: `https://your-backend-domain.onrender.com/api/v1`
-6. Deploy!
-   *Note: `frontend/vercel.json` is provided in the repository to automatically proxy `/sitemap.xml` and route crawler requests to the backend SEO prerender engine (`/render/blog/:slug`).*
+### Required Render Dashboard Redirects/Rewrites (Unified SSR & Real 404 Cutover):
+Configure **Render Dashboard -> `dealsathi-frontend` -> Redirects/Rewrites** in exact order so static assets, marketing pages, SSR routes, CSR portals, and final 404 fallback work reliably:
 
-### Netlify Deployment Instructions:
-1. Connect your repository to Netlify.
-2. Configure build settings:
-   - **Base directory**: `frontend`
-   - **Build command**: `npm run build`
-   - **Publish directory**: `frontend/dist`
-3. Verify `frontend/public/_redirects`:
-   ```text
-   /sitemap.xml    https://your-backend-domain.onrender.com/sitemap.xml 200!
-   /render/blog/*  https://your-backend-domain.onrender.com/render/blog/:splat 200!
-   /*              /index.html   200
-   ```
-4. Configure Environment Variables:
-   - `VITE_API_BASE_URL`: `https://your-backend-domain.onrender.com/api/v1`
+1. **Homepage `/` and Static Assets (Serve Directly Before Catch-All):**
+   - Root `/` must resolve to prerendered `dist/index.html` (`https://dealsathi.in/`).
+   - Built static files and assets in `dist/` (`/assets/*`, `/dealsathi-logo.png`, `/favicon.png`, `/robots.txt`) must be served directly by Render Static Site and must **never** be intercepted by dynamic catch-all rules ahead of static file resolution.
+2. **Dynamic XML Sitemap:**
+   - `/sitemap.xml` -> `https://dealsathi-backend.onrender.com/sitemap.xml` (`Rewrite`)
+3. **Diagnostic Status-Passthrough Probes (Separate Exact vs Wildcard Rules):**
+   - `/seo-probe` -> `https://dealsathi-backend.onrender.com/seo-probe` (`Rewrite`)
+   - `/seo-probe/*` -> `https://dealsathi-backend.onrender.com/seo-probe/:splat` (`Rewrite`)
+4. **Unified Request-Time SSR Routes (Googlebot & Browser Parity):**
+   - `/blog` -> `https://dealsathi-backend.onrender.com/blog` (`Rewrite`)
+   - `/blog/*` -> `https://dealsathi-backend.onrender.com/blog/:splat` (`Rewrite`)
+   - `/providers` -> `https://dealsathi-backend.onrender.com/providers` (`Rewrite`)
+   - `/providers/*` -> `https://dealsathi-backend.onrender.com/providers/:splat` (`Rewrite`)
+   - `/categories` -> `https://dealsathi-backend.onrender.com/categories` (`Rewrite`)
+   - `/categories/*` -> `https://dealsathi-backend.onrender.com/categories/:splat` (`Rewrite`)
+   - `/services` -> `https://dealsathi-backend.onrender.com/services` (`Rewrite`)
+   - `/services/*` -> `https://dealsathi-backend.onrender.com/services/:splat` (`Rewrite`)
+5. **Explicit Prerendered Static Marketing Pages & CSR Portal Fallbacks (Before Catch-All):**
+   - `/` -> `/index.html` (`Rewrite` / direct index resolution), `/get-quote` -> `/get-quote/index.html`, `/become-a-partner` -> `/become-a-partner/index.html`, `/about` -> `/about/index.html`, `/contact` -> `/contact/index.html`, `/privacy-policy` -> `/privacy-policy/index.html`, `/terms` -> `/terms/index.html` (`Rewrite`)
+   - `/admin` -> `/_spa.html` (`Rewrite`) and `/admin/*` -> `/_spa.html` (`Rewrite`)
+   - `/provider` -> `/_spa.html` (`Rewrite`) and `/provider/*` -> `/_spa.html` (`Rewrite`)
+6. **Final Unmatched Catch-All (`HTTP 404` HTML Fallback):**
+   - `/*` -> `https://dealsathi-backend.onrender.com/:splat` (`Rewrite`, renders React `NotFoundPage` with actual HTTP `404`, `X-Robots-Tag: noindex, nofollow`, and `Cache-Control: no-store` instead of a soft-`404` `200`).
+
+> **Mandatory Pre-Cutover Gate:** Before enabling the final `/* -> https://dealsathi-backend.onrender.com/:splat` catch-all (or full SSR cutover), you **must** verify live through `https://dealsathi.in` (including Cloudflare edge caching/proxy behavior) that `/seo-probe/status-301` preserves HTTP `301` (`Location: /seo-probe/status-200?from=probe-301`) and `/seo-probe/status-404` preserves HTTP `404` rather than being rewritten to `200`.
 
 ---
 
-## 2. Backend Deployment (Render)
+## 2. Backend Deployment (Render Web Service — `dealsathi-backend`)
 
-The backend is a Node.js Express service with MongoDB database connectivity and Google Sheets sync capabilities.
+The backend serves the public API (`/api/v1/*`), XML sitemap (`/sitemap.xml`), unified React SSR routes (`/blog`, `/blog/:slug`, `/providers`, `/providers/:slug`, `/categories`, `/categories/:slug`, `/services`, `/services/:slug`), legacy `/render/blog/:slug` endpoint, and SSR HTML HTTP `404` fallback.
 
-### Recommended Provider:
-- **Render** (Web Service)
+### Render Web Service Settings (`backend/`):
+- **Root Directory**: `backend`
+- **Environment**: `Node`
+- **Build Command**: `npm install`
+- **Start Command**: `npm start`
+- **Health Check Path**: `/health`
+- **Note on SSR Artifacts**: Because `dealsathi-backend` builds inside `backend/`, committed `backend/ssr/entry-ssr.cjs` and `backend/ssr/ssr-manifest.json` MUST stay synchronized with `frontend/dist/_spa.html` Build ID on the same Git commit.
 
-### Render Deployment Instructions:
-1. Create a **New Web Service** from your repository.
-2. Configure settings:
-   - **Root Directory**: `backend`
-   - **Environment**: `Node`
-   - **Build Command**: `npm install`
-   - **Start Command**: `node server.js`
-   - **Health Check Path**: `/health`
-3. Configure Environment Variables in the Render Dashboard:
-   - `PORT`: `10000` (Render default or omit to let Render assign)
-   - `NODE_ENV`: `production`
-   - `MONGODB_URI`: `mongodb+srv://<user>:<password>@cluster.mongodb.net/konnevia?retryWrites=true&w=majority`
-   - `CORS_ORIGIN`: `https://konnevia.vercel.app` (your live frontend domain)
-   - `GOOGLE_SHEETS_ENABLED`: `true` (or `false` if not yet configured)
-   - `GOOGLE_SHEETS_SPREADSHEET_ID`: `<your_sheet_id>`
-   - `GOOGLE_SERVICE_ACCOUNT_EMAIL`: `<service-account>@<project>.iam.gserviceaccount.com`
-   - `GOOGLE_PRIVATE_KEY`: `-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n`
-4. Deploy the service.
+### Required Environment Variables (Render Dashboard):
+- `NODE_ENV`: `production`
+- `SITE_URL`: `https://dealsathi.in`
+- `MONGODB_URI`: MongoDB Atlas connection string
+- `CORS_ORIGIN`: `https://dealsathi.in`
+- `JWT_SECRET` / `ADMIN_*` / optional Google Sheets & Cloudinary credentials
 
 ---
 
 ## 3. Post-Deployment Verification
 
-1. **Verify Backend Health**:
+1. **Verify Backend Health & Build Parity**:
    ```bash
-   curl -I https://your-backend-domain.onrender.com/health
-   # Expected response: 200 OK
+   curl -I https://dealsathi-backend.onrender.com/health
+   # Expected: 200 OK
    ```
-
-2. **Verify Frontend Access & API Integration**:
-   - Open your deployed frontend domain in your browser.
-   - Navigate to `/get-quote` or `/become-a-partner`.
-   - Submit a test lead to ensure CORS headers permit requests and records are captured.
+   Confirm `x-dealsathi-build` in `https://dealsathi.in/_spa.html` matches `data-ssr-build` on SSR endpoints (`https://dealsathi-backend.onrender.com/blog`, `/categories`, `/services`).
+2. **Verify Published Blog SSR & 404 Status Passthrough**:
+   - Published `/blog/<slug>` returns `200`, self-referencing `https://dealsathi.in/blog/<slug>` canonical, Article JSON-LD, OG/Twitter tags, and rendered `<article>` Markdown.
+   - Unknown/draft/archived `/blog/<missing>` and unknown top-level paths return HTTP `404`, `Cache-Control: no-store`, and `noindex, nofollow`.

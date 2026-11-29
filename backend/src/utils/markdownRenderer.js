@@ -22,8 +22,12 @@ export function safeJsonForHtmlScript(value) {
 
 function sanitizeMarkdownHref(rawHref) {
   const trimmed = String(rawHref || '').trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  // Allow only strict single-leading-slash internal routes (block // and /\)
+  if (trimmed.startsWith('/')) {
+    if (/^\/[/\\]/.test(trimmed) || /\\/.test(trimmed)) {
+      return null;
+    }
     return { type: 'internal', href: trimmed };
   }
   try {
@@ -35,6 +39,55 @@ function sanitizeMarkdownHref(rawHref) {
     return null;
   }
   return null;
+}
+
+function renderAnchorHtml(href, labelHtml) {
+  const safe = sanitizeMarkdownHref(href);
+  if (safe?.type === 'internal') {
+    return `<a href="${escapeHtml(safe.href)}" class="text-accent font-medium hover:underline">${labelHtml}</a>`;
+  }
+  if (safe?.type === 'external') {
+    return `<a href="${escapeHtml(safe.href)}" target="_blank" rel="noopener noreferrer" class="text-accent font-medium hover:underline">${labelHtml}</a>`;
+  }
+  return labelHtml;
+}
+
+function renderLinkLabelHtml(rawLabel) {
+  const input = String(rawLabel || '');
+  const boldRegex = /\*\*([^*]+)\*\*/g;
+  let out = '';
+  let lastIndex = 0;
+  let match;
+  while ((match = boldRegex.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      out += escapeHtml(input.slice(lastIndex, match.index));
+    }
+    out += `<strong class="font-semibold text-primary">${escapeHtml(match[1])}</strong>`;
+    lastIndex = boldRegex.lastIndex;
+  }
+  if (lastIndex < input.length) {
+    out += escapeHtml(input.slice(lastIndex));
+  }
+  return out;
+}
+
+function renderBoldInnerHtml(rawBold) {
+  const input = String(rawBold || '');
+  const linkRegex = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+  let out = '';
+  let lastIndex = 0;
+  let match;
+  while ((match = linkRegex.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      out += escapeHtml(input.slice(lastIndex, match.index));
+    }
+    out += renderAnchorHtml(match[2], escapeHtml(match[1]));
+    lastIndex = linkRegex.lastIndex;
+  }
+  if (lastIndex < input.length) {
+    out += escapeHtml(input.slice(lastIndex));
+  }
+  return out;
 }
 
 function renderInlineMarkdownToHtml(rawText) {
@@ -50,17 +103,9 @@ function renderInlineMarkdownToHtml(rawText) {
     }
 
     if (match[2] !== undefined && match[3] !== undefined) {
-      const safe = sanitizeMarkdownHref(match[3]);
-      const labelHtml = escapeHtml(match[2]);
-      if (safe?.type === 'internal') {
-        out += `<a href="${escapeHtml(safe.href)}" class="text-accent font-medium hover:underline">${labelHtml}</a>`;
-      } else if (safe?.type === 'external') {
-        out += `<a href="${escapeHtml(safe.href)}" target="_blank" rel="noopener noreferrer" class="text-accent font-medium hover:underline">${labelHtml}</a>`;
-      } else {
-        out += labelHtml;
-      }
+      out += renderAnchorHtml(match[3], renderLinkLabelHtml(match[2]));
     } else if (match[4] !== undefined) {
-      out += `<strong class="font-semibold text-primary">${escapeHtml(match[4])}</strong>`;
+      out += `<strong class="font-semibold text-primary">${renderBoldInnerHtml(match[4])}</strong>`;
     } else if (match[5] !== undefined) {
       out += `<em class="italic">${escapeHtml(match[5])}</em>`;
     } else if (match[6] !== undefined) {

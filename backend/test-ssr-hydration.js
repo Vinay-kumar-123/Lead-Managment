@@ -214,7 +214,8 @@ async function run() {
       title: 'How to Plan Turnkey Apartment Interiors in Bengaluru',
       slug: 'plan-turnkey-interiors-bengaluru',
       excerpt: 'Detailed checklist for scoping turnkey residential interiors cleanly.',
-      content: '## Room Scope\n\nVerify materials and milestones carefully.\n\n- Modular kitchen\n- Flooring check',
+      content:
+        '## Room Scope\n\n### Material Audit\n\nVerify **turnkey milestones** and [Interior Services](/services/interior-design) plus [Safe Guide](/\\evil.com) cleanly.\n\n- Modular kitchen\n- Flooring check\n\n1. Scope sign-off\n2. Final handover',
       category: 'Home & Construction',
       tags: ['Interior Design', 'Bengaluru'],
       coverImage: '',
@@ -412,6 +413,7 @@ async function run() {
       { path: '/categories/home-construction', expectedH1: 'Home & Construction' },
       { path: '/services', expectedH1: 'Curated Marketplace Services' },
       { path: '/services/interior-design', expectedH1: 'Interior Design' },
+      { path: '/non-existent-audit-path-999', expectedH1: 'Page Not Found', expectedStatus: 404 },
     ];
 
     for (const tc of routesToHydrate) {
@@ -423,8 +425,16 @@ async function run() {
         const pageErrors = [];
         const apiRequests = [];
 
+        const expectedStatus = tc.expectedStatus || 200;
         page.on('console', (msg) => {
           const text = msg.text();
+          if (
+            expectedStatus === 404 &&
+            msg.type() === 'error' &&
+            text === 'Failed to load resource: the server responded with a status of 404 (Not Found)'
+          ) {
+            return;
+          }
           if (msg.type() === 'error' || /hydrat|mismatch|did not match/i.test(text)) {
             consoleIssues.push(`${msg.type()}: ${text}`);
           }
@@ -466,8 +476,14 @@ async function run() {
           });
         });
 
-        await page.goto(`${baseUrl}${tc.path}`, { waitUntil: 'networkidle' });
+        const pageResponse = await page.goto(`${baseUrl}${tc.path}`, { waitUntil: 'networkidle' });
         await page.waitForTimeout(300);
+
+        const actualStatus = pageResponse ? pageResponse.status() : null;
+        if (actualStatus !== expectedStatus) {
+          await ctx.close();
+          return `Expected HTTP status ${expectedStatus} on ${tc.path}, got ${actualStatus}`;
+        }
 
         const metrics = await page.evaluate(() => {
           const root = document.getElementById('root');

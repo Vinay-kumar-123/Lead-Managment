@@ -19,13 +19,29 @@ export function buildCanonical(path = '') {
 
 export function resolveAbsoluteImageUrl(rawUrl) {
   const trimmed = String(rawUrl || '').trim();
-  if (!trimmed || /^\/assets\/blog\//i.test(trimmed) || /^\/uploads\//i.test(trimmed)) {
+  if (
+    !trimmed ||
+    /[\u0000-\u001F\u007F\\]/.test(trimmed) ||
+    /^\/assets\/blog\//i.test(trimmed) ||
+    /^\/uploads\//i.test(trimmed)
+  ) {
     return siteConfig.logoUrl;
   }
-  if (/^https?:\/\//i.test(trimmed)) {
-    return trimmed;
+  if (trimmed.startsWith('/')) {
+    if (/^\/[/\\]/.test(trimmed)) {
+      return siteConfig.logoUrl;
+    }
+    return `${siteConfig.url}${trimmed}`;
   }
-  return `${siteConfig.url}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return siteConfig.logoUrl;
+  }
+  return siteConfig.logoUrl;
 }
 
 export function buildOrganizationSchema() {
@@ -106,46 +122,83 @@ export function buildLocalBusinessSchema(provider) {
 }
 
 export function buildCollectionPageSchema({ name, description, url, items = [] }) {
-  return {
+  const listItems = (Array.isArray(items) ? items : [])
+    .filter((item) => item && item.name && item.url)
+    .slice(0, 20)
+    .map((item, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      name: item.name,
+      url: item.url,
+    }));
+
+  const schema = {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
     name,
     description,
     url,
-    mainEntity: {
-      '@type': 'ItemList',
-      itemListElement: (Array.isArray(items) ? items : [])
-        .filter((item) => item && item.name && item.url)
-        .slice(0, 20)
-        .map((item, idx) => ({
-          '@type': 'ListItem',
-          position: idx + 1,
-          name: item.name,
-          url: item.url,
-        })),
-    },
   };
+
+  if (listItems.length > 0) {
+    schema.mainEntity = {
+      '@type': 'ItemList',
+      itemListElement: listItems,
+    };
+  }
+
+  return schema;
+}
+
+function buildServiceAreaServed(serviceAreas) {
+  if (!Array.isArray(serviceAreas) || serviceAreas.length === 0) {
+    return { '@type': 'Country', name: 'India' };
+  }
+
+  const areas = [];
+  const seen = new Set();
+
+  for (const rawArea of serviceAreas) {
+    const area = String(rawArea || '').trim();
+    if (!area) continue;
+    const isIndia = /^(?:pan-india|india)(?:\b|\s*\()/i.test(area);
+    const entry = isIndia
+      ? { '@type': 'Country', name: 'India' }
+      : { '@type': 'Place', name: area };
+    const key = `${entry['@type']}::${entry.name.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    areas.push(entry);
+  }
+
+  if (areas.length === 0) {
+    return { '@type': 'Country', name: 'India' };
+  }
+  return areas.length === 1 ? areas[0] : areas;
 }
 
 export function buildServiceSchema(service) {
   if (!service || !service.name || !service.slug) return null;
-  return {
+  const schema = {
     '@context': 'https://schema.org',
     '@type': 'Service',
     name: service.name,
-    description: service.shortDescription || service.description || '',
-    serviceType: service.categoryName || service.name,
+    description: service.description || service.shortDescription || '',
+    serviceType: service.name,
     url: buildCanonical(`/services/${service.slug}`),
     provider: {
       '@type': 'Organization',
       name: siteConfig.name,
       url: siteConfig.url,
     },
-    areaServed: {
-      '@type': 'Country',
-      name: 'India',
-    },
+    areaServed: buildServiceAreaServed(service.serviceAreas),
   };
+
+  if (service.categoryName) {
+    schema.category = service.categoryName;
+  }
+
+  return schema;
 }
 
 export function buildFaqSchema(faqs = []) {

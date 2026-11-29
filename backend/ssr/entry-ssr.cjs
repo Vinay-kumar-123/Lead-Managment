@@ -48464,6 +48464,7 @@ function useProviderAuth() {
 }
 const navLinks = [
   { label: "Categories", href: "/categories" },
+  { label: "Services", href: "/services" },
   { label: "Providers", href: "/providers" },
   { label: "Blog", href: "/blog" },
   { label: "About", href: "/about" },
@@ -49279,13 +49280,24 @@ function buildCanonical(path = "") {
 }
 function resolveAbsoluteImageUrl(rawUrl) {
   const trimmed = String(rawUrl || "").trim();
-  if (!trimmed || /^\/assets\/blog\//i.test(trimmed) || /^\/uploads\//i.test(trimmed)) {
+  if (!trimmed || /[\u0000-\u001F\u007F\\]/.test(trimmed) || /^\/assets\/blog\//i.test(trimmed) || /^\/uploads\//i.test(trimmed)) {
     return siteConfig.logoUrl;
   }
-  if (/^https?:\/\//i.test(trimmed)) {
-    return trimmed;
+  if (trimmed.startsWith("/")) {
+    if (/^\/[/\\]/.test(trimmed)) {
+      return siteConfig.logoUrl;
+    }
+    return `${siteConfig.url}${trimmed}`;
   }
-  return `${siteConfig.url}${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    return siteConfig.logoUrl;
+  }
+  return siteConfig.logoUrl;
 }
 function buildOrganizationSchema() {
   return {
@@ -49357,42 +49369,68 @@ function buildLocalBusinessSchema(provider) {
   return schema;
 }
 function buildCollectionPageSchema({ name, description, url, items = [] }) {
-  return {
+  const listItems = (Array.isArray(items) ? items : []).filter((item) => item && item.name && item.url).slice(0, 20).map((item, idx) => ({
+    "@type": "ListItem",
+    position: idx + 1,
+    name: item.name,
+    url: item.url
+  }));
+  const schema = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
     name,
     description,
-    url,
-    mainEntity: {
-      "@type": "ItemList",
-      itemListElement: (Array.isArray(items) ? items : []).filter((item) => item && item.name && item.url).slice(0, 20).map((item, idx) => ({
-        "@type": "ListItem",
-        position: idx + 1,
-        name: item.name,
-        url: item.url
-      }))
-    }
+    url
   };
+  if (listItems.length > 0) {
+    schema.mainEntity = {
+      "@type": "ItemList",
+      itemListElement: listItems
+    };
+  }
+  return schema;
+}
+function buildServiceAreaServed(serviceAreas) {
+  if (!Array.isArray(serviceAreas) || serviceAreas.length === 0) {
+    return { "@type": "Country", name: "India" };
+  }
+  const areas = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const rawArea of serviceAreas) {
+    const area = String(rawArea || "").trim();
+    if (!area) continue;
+    const isIndia = /^(?:pan-india|india)(?:\b|\s*\()/i.test(area);
+    const entry = isIndia ? { "@type": "Country", name: "India" } : { "@type": "Place", name: area };
+    const key = `${entry["@type"]}::${entry.name.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    areas.push(entry);
+  }
+  if (areas.length === 0) {
+    return { "@type": "Country", name: "India" };
+  }
+  return areas.length === 1 ? areas[0] : areas;
 }
 function buildServiceSchema(service) {
   if (!service || !service.name || !service.slug) return null;
-  return {
+  const schema = {
     "@context": "https://schema.org",
     "@type": "Service",
     name: service.name,
-    description: service.shortDescription || service.description || "",
-    serviceType: service.categoryName || service.name,
+    description: service.description || service.shortDescription || "",
+    serviceType: service.name,
     url: buildCanonical(`/services/${service.slug}`),
     provider: {
       "@type": "Organization",
       name: siteConfig.name,
       url: siteConfig.url
     },
-    areaServed: {
-      "@type": "Country",
-      name: "India"
-    }
+    areaServed: buildServiceAreaServed(service.serviceAreas)
   };
+  if (service.categoryName) {
+    schema.category = service.categoryName;
+  }
+  return schema;
 }
 function buildFaqSchema(faqs = []) {
   const validFaqs = (Array.isArray(faqs) ? faqs : []).filter(
@@ -49704,8 +49742,14 @@ const services = [
     metaDescription: "Find verified website developers and software agencies for high-performance business websites and web applications on Dealsathi."
   }
 ];
-const getServiceBySlug = (slug) => services.find((s) => s.slug === slug);
-const getServicesByCategory = (categorySlug) => services.filter((s) => s.categorySlug === categorySlug);
+const getServiceBySlug = (slug) => {
+  const clean = String(slug || "").toLowerCase().trim();
+  return services.find((s) => s.slug === clean) || null;
+};
+const getServicesByCategory = (categorySlug) => {
+  const clean = String(categorySlug || "").toLowerCase().trim();
+  return services.filter((s) => s.categorySlug === clean);
+};
 const blogService = {
   async getBlogs({ page = 1, limit = 9, category = "", search = "", signal } = {}) {
     const params = new URLSearchParams({ page, limit });
@@ -50641,11 +50685,14 @@ function HomePage() {
   }, [blogRetryNonce]);
   const normalizeAuthorName = (name) => name ? String(name).replace(/\bKONNEVIA\b/gi, "Dealsathi") : "Dealsathi Advisory";
   const popularSearches = [
-    { label: "Interior Design", query: "Interior Design" },
-    { label: "Home Renovation", query: "Home Renovation" },
-    { label: "Wedding Planning", query: "Wedding Planning" },
-    { label: "Website Development", query: "Website Development" },
-    { label: "Commercial Property", query: "Commercial Property" }
+    { label: "Interior Design", href: "/services/interior-design" },
+    { label: "Home Renovation", href: "/services/home-renovation" },
+    { label: "Wedding Planning", href: "/services/wedding-planning" },
+    { label: "Website Development", href: "/services/website-development" },
+    {
+      label: "Commercial Property",
+      href: "/providers?category=business-property&subcategory=commercial-property"
+    }
   ];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col min-h-screen", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -50686,7 +50733,7 @@ function HomePage() {
               popularSearches.map((item, idx) => /* @__PURE__ */ jsxRuntimeExports.jsx(
                 distExports.Link,
                 {
-                  to: `/providers?service=${encodeURIComponent(item.query)}`,
+                  to: item.href,
                   className: "bg-white/10 hover:bg-accent/20 text-white/90 hover:text-accent-200 px-3 py-1 rounded-full border border-white/15 hover:border-accent/40 transition-all duration-150",
                   children: item.label
                 },
@@ -50740,7 +50787,7 @@ function HomePage() {
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           distExports.Link,
           {
-            to: "/categories",
+            to: "/services",
             className: "text-sm font-semibold text-accent hover:text-accent-600 inline-flex items-center gap-1.5 flex-shrink-0",
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Explore All Services" }),
@@ -50964,7 +51011,17 @@ function CategoriesPage() {
         /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-3xl sm:text-4xl font-extrabold text-primary tracking-tight leading-tight mb-4", children: "Marketplace Service Categories" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-text-muted text-base sm:text-lg leading-relaxed", children: "Browse verified marketplace sectors across India. Every service request submitted through Dealsathi is individually reviewed and matched with vetted service professionals." })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 mb-16", children: categories2.map((category) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-full", children: /* @__PURE__ */ jsxRuntimeExports.jsx(CategoryCard, { category }) }, category.id)) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "categories-verticals-heading", className: "mb-16", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "h2",
+          {
+            id: "categories-verticals-heading",
+            className: "text-xl sm:text-2xl font-bold text-primary mb-6",
+            children: "Five Core Marketplace Verticals"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8", children: categories2.map((category) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-full", children: /* @__PURE__ */ jsxRuntimeExports.jsx(CategoryCard, { category }) }, category.id)) })
+      ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-xl border border-border/80 p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-4", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-12 h-12 rounded-lg bg-accent-50 text-accent flex items-center justify-center flex-shrink-0 border border-accent-100", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldCheck, { className: "w-6 h-6", "aria-hidden": "true" }) }),
@@ -51029,7 +51086,15 @@ function CategoryDetailPage() {
   }, [category == null ? void 0 : category.slug, normalizedSlug, ssrMatched, ssrPage]);
   const categoryTitle = category ? category.metaTitle || `${/\bservices$/i.test(category.name) ? category.name : `${category.name} Services`} — Dealsathi` : "Category Not Found — Dealsathi";
   const categoryDesc = category ? category.metaDescription || category.description : "The requested category does not exist in the Dealsathi marketplace directory.";
+  const categoryServices = category ? getServicesByCategory(category.slug) : [];
   const canonicalUrl = category ? buildCanonical(`/categories/${category.slug}`) : null;
+  const collectionItems = categoryProviders.length > 0 ? categoryProviders.slice(0, 12).map((p) => ({
+    name: p.businessName,
+    url: buildCanonical(`/providers/${p.slug}`)
+  })) : categoryServices.map((svc) => ({
+    name: svc.name,
+    url: buildCanonical(`/services/${svc.slug}`)
+  }));
   usePageMeta({
     title: categoryTitle,
     description: categoryDesc,
@@ -51044,10 +51109,7 @@ function CategoryDetailPage() {
         name: `${category.name} Providers & Services`,
         description: categoryDesc,
         url: canonicalUrl,
-        items: categoryProviders.slice(0, 12).map((p) => ({
-          name: p.businessName,
-          url: buildCanonical(`/providers/${p.slug}`)
-        }))
+        items: collectionItems
       })
     ] : null
   });
@@ -51064,7 +51126,6 @@ function CategoryDetailPage() {
     ) });
   }
   const IconComponent = iconMap$1[category.icon] || Layers;
-  const categoryServices = getServicesByCategory(category.slug);
   const activeSubcategories = (category.subcategories || []).filter(
     (sub) => sub && sub.isActive !== false
   );
@@ -51256,6 +51317,10 @@ function ServicesPage() {
     if (selectedCategory === "all") return servicesList;
     return servicesList.filter((svc) => svc.categorySlug === selectedCategory);
   }, [servicesList, selectedCategory]);
+  const activeCategoryObj = reactExports.useMemo(
+    () => categories2.find((cat) => cat.slug === selectedCategory) || null,
+    [categories2, selectedCategory]
+  );
   const canonicalUrl = buildCanonical("/services");
   const description = "Explore curated Pan-India services across interior design, home renovation, wedding planning, and website development on Dealsathi.";
   usePageMeta({
@@ -51283,32 +51348,81 @@ function ServicesPage() {
         /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-3xl sm:text-4xl font-extrabold text-primary tracking-tight leading-tight mb-4", children: "Curated Marketplace Services" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-text-muted text-base sm:text-lg leading-relaxed", children: "Compare structured scopes, city availability, and FAQs across high-demand categories before requesting quotes or browsing vetted providers." })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2 mb-8", role: "group", "aria-label": "Filter services by category", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
-          "button",
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "services-directory-heading", className: "mb-14", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "h2",
           {
-            type: "button",
-            onClick: () => setSelectedCategory("all"),
-            className: `px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${selectedCategory === "all" ? "bg-primary text-white shadow-sm" : "bg-white text-text-muted border border-border hover:bg-surface-muted"}`,
-            children: [
-              "All Services (",
-              servicesList.length,
-              ")"
-            ]
+            id: "services-directory-heading",
+            className: "text-xl sm:text-2xl font-bold text-primary mb-4",
+            children: "Browse Curated Services by Vertical"
           }
         ),
-        categories2.map((cat) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "button",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2 mb-8", role: "group", "aria-label": "Filter services by category", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => setSelectedCategory("all"),
+              className: `px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${selectedCategory === "all" ? "bg-primary text-white shadow-sm" : "bg-white text-text-muted border border-border hover:bg-surface-muted"}`,
+              children: [
+                "All Services (",
+                servicesList.length,
+                ")"
+              ]
+            }
+          ),
+          categories2.map((cat) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              type: "button",
+              onClick: () => setSelectedCategory(cat.slug),
+              className: `px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${selectedCategory === cat.slug ? "bg-primary text-white shadow-sm" : "bg-white text-text-muted border border-border hover:bg-surface-muted"}`,
+              children: cat.name
+            },
+            cat.slug
+          ))
+        ] }),
+        filteredServices.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8", children: filteredServices.map((service) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-full", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ServiceCard, { service }) }, service.slug)) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+          EmptyState,
           {
-            type: "button",
-            onClick: () => setSelectedCategory(cat.slug),
-            className: `px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${selectedCategory === cat.slug ? "bg-primary text-white shadow-sm" : "bg-white text-text-muted border border-border hover:bg-surface-muted"}`,
-            children: cat.name
-          },
-          cat.slug
-        ))
+            icon: FolderOpen,
+            title: activeCategoryObj ? `No Curated Service Guides Yet for ${activeCategoryObj.name}` : "No Matching Services Found",
+            description: activeCategoryObj ? `Structured service detail guides under ${activeCategoryObj.name} are not published yet. Explore the category directory, browse verified providers in this vertical, or submit a custom requirement.` : "Try viewing all curated services or exploring our main category directories.",
+            action: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-center gap-3", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => setSelectedCategory("all"),
+                  className: "btn-primary text-xs sm:text-sm py-2.5 px-5",
+                  children: "Show All Curated Services"
+                }
+              ),
+              activeCategoryObj && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  distExports.Link,
+                  {
+                    to: `/categories/${encodeURIComponent(activeCategoryObj.slug)}`,
+                    className: "btn-secondary text-xs sm:text-sm py-2.5 px-5",
+                    children: [
+                      "Explore ",
+                      activeCategoryObj.name
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  distExports.Link,
+                  {
+                    to: `/providers?category=${encodeURIComponent(activeCategoryObj.slug)}`,
+                    className: "text-xs sm:text-sm font-semibold text-accent hover:underline px-2 py-2",
+                    children: "Browse Category Providers"
+                  }
+                )
+              ] })
+            ] })
+          }
+        )
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 mb-14", children: filteredServices.map((service) => /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "h-full", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ServiceCard, { service }) }, service.slug)) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-xl border border-border/80 p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-4", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-12 h-12 rounded-lg bg-accent-50 text-accent flex items-center justify-center flex-shrink-0 border border-accent-100", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldCheck, { className: "w-6 h-6", "aria-hidden": "true" }) }),
@@ -51339,7 +51453,7 @@ function ServiceDetailPage() {
     (_data, page) => String(page.slug || "").toLowerCase() === normalizedSlug
   );
   const consumedSsrSlugRef = reactExports.useRef(ssrMatched ? normalizedSlug : null);
-  const service = (ssrMatched && (ssrPage == null ? void 0 : ssrPage.status) === "success" ? ssrPage.service : null) || (ssrMatched && (ssrPage == null ? void 0 : ssrPage.status) === "not_found" ? null : getServiceBySlug(slug));
+  const service = (ssrMatched && (ssrPage == null ? void 0 : ssrPage.status) === "success" ? ssrPage.service : null) || (ssrMatched && (ssrPage == null ? void 0 : ssrPage.status) === "not_found" ? null : getServiceBySlug(normalizedSlug));
   const [openFaqIndex, setOpenFaqIndex] = reactExports.useState(0);
   const [matchedProviders, setMatchedProviders] = reactExports.useState(
     () => ssrMatched && Array.isArray(ssrPage == null ? void 0 : ssrPage.providers) ? ssrPage.providers : []
@@ -51382,9 +51496,9 @@ function ServiceDetailPage() {
     buildFaqSchema(service.faqs)
   ].filter(Boolean) : null;
   usePageMeta({
-    title: service ? `${service.name} Services — Dealsathi` : "Service Not Found — Dealsathi",
+    title: service ? service.metaTitle || `${service.name} Services — Dealsathi` : "Service Not Found — Dealsathi",
     description: service ? service.metaDescription || service.description : "The requested service does not exist in the Dealsathi catalog.",
-    canonical: service ? `https://dealsathi.in/services/${service.slug}` : null,
+    canonical: service ? buildCanonical(`/services/${service.slug}`) : null,
     robots: service ? null : "noindex, nofollow",
     jsonLd: serviceJsonLd
   });
@@ -51541,7 +51655,7 @@ function ServiceDetailPage() {
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
             distExports.Link,
             {
-              to: `/providers?search=${encodeURIComponent(service.name)}`,
+              to: `/providers?category=${encodeURIComponent(service.categorySlug)}&subcategory=${encodeURIComponent(service.subcategorySlug || service.slug)}`,
               className: "text-xs sm:text-sm font-semibold text-accent hover:underline inline-flex items-center gap-1",
               children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "View All Matching Providers" }),
@@ -55062,8 +55176,11 @@ function BlogListPage() {
 }
 function sanitizeLinkHref(rawHref) {
   const trimmed = String(rawHref || "").trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  if (trimmed.startsWith("/")) {
+    if (/^\/[/\\]/.test(trimmed) || /\\/.test(trimmed)) {
+      return null;
+    }
     return { type: "internal", href: trimmed };
   }
   try {
@@ -55075,6 +55192,78 @@ function sanitizeLinkHref(rawHref) {
     return null;
   }
   return null;
+}
+function renderAnchorNode(href2, labelChildren, key) {
+  const safe = sanitizeLinkHref(href2);
+  if ((safe == null ? void 0 : safe.type) === "internal") {
+    return React.createElement(
+      distExports.Link,
+      {
+        key,
+        to: safe.href,
+        className: "text-accent font-medium hover:underline"
+      },
+      ...Array.isArray(labelChildren) ? labelChildren : [labelChildren]
+    );
+  }
+  if ((safe == null ? void 0 : safe.type) === "external") {
+    return React.createElement(
+      "a",
+      {
+        key,
+        href: safe.href,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        className: "text-accent font-medium hover:underline"
+      },
+      ...Array.isArray(labelChildren) ? labelChildren : [labelChildren]
+    );
+  }
+  return Array.isArray(labelChildren) ? React.createElement(React.Fragment, { key }, ...labelChildren) : labelChildren;
+}
+function renderLinkLabelNodes(rawLabel, keyPrefix) {
+  const input = String(rawLabel || "");
+  const boldRegex = /\*\*([^*]+)\*\*/g;
+  const nodes = [];
+  let lastIndex = 0;
+  let idx = 0;
+  let match;
+  while ((match = boldRegex.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(input.slice(lastIndex, match.index));
+    }
+    nodes.push(
+      React.createElement(
+        "strong",
+        { key: `${keyPrefix}-lb-${idx++}`, className: "font-semibold text-primary" },
+        match[1]
+      )
+    );
+    lastIndex = boldRegex.lastIndex;
+  }
+  if (lastIndex < input.length) {
+    nodes.push(input.slice(lastIndex));
+  }
+  return nodes.length > 0 ? nodes : [input];
+}
+function renderBoldInnerNodes(rawBold, keyPrefix) {
+  const input = String(rawBold || "");
+  const linkRegex = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+  const nodes = [];
+  let lastIndex = 0;
+  let idx = 0;
+  let match;
+  while ((match = linkRegex.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(input.slice(lastIndex, match.index));
+    }
+    nodes.push(renderAnchorNode(match[2], match[1], `${keyPrefix}-bl-${idx++}`));
+    lastIndex = linkRegex.lastIndex;
+  }
+  if (lastIndex < input.length) {
+    nodes.push(input.slice(lastIndex));
+  }
+  return nodes.length > 0 ? nodes : [input];
 }
 function renderInlineMarkdown(text, keyPrefix = "inline") {
   const input = String(text || "");
@@ -55089,42 +55278,13 @@ function renderInlineMarkdown(text, keyPrefix = "inline") {
     }
     const key = `${keyPrefix}-${tokenIdx++}`;
     if (match[2] !== void 0 && match[3] !== void 0) {
-      const safe = sanitizeLinkHref(match[3]);
-      if ((safe == null ? void 0 : safe.type) === "internal") {
-        nodes.push(
-          React.createElement(
-            distExports.Link,
-            {
-              key,
-              to: safe.href,
-              className: "text-accent font-medium hover:underline"
-            },
-            match[2]
-          )
-        );
-      } else if ((safe == null ? void 0 : safe.type) === "external") {
-        nodes.push(
-          React.createElement(
-            "a",
-            {
-              key,
-              href: safe.href,
-              target: "_blank",
-              rel: "noopener noreferrer",
-              className: "text-accent font-medium hover:underline"
-            },
-            match[2]
-          )
-        );
-      } else {
-        nodes.push(match[2]);
-      }
+      nodes.push(renderAnchorNode(match[3], renderLinkLabelNodes(match[2], key), key));
     } else if (match[4] !== void 0) {
       nodes.push(
         React.createElement(
           "strong",
           { key, className: "font-semibold text-primary" },
-          match[4]
+          ...renderBoldInnerNodes(match[4], key)
         )
       );
     } else if (match[5] !== void 0) {
@@ -55445,8 +55605,8 @@ function BlogDetailPage() {
             /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { variant: "teal", children: article.category }),
             article.isDevSample && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full", children: "Editorial Sample" })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl sm:text-4xl font-extrabold text-primary tracking-tight leading-tight mb-4", children: article.title }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-text-muted text-base sm:text-lg leading-relaxed mb-6 font-medium", children: article.excerpt }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl sm:text-4xl font-extrabold text-primary tracking-tight leading-tight mb-4", children: normalizeBrandText(article.title) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-text-muted text-base sm:text-lg leading-relaxed mb-6 font-medium", children: normalizeBrandText(article.excerpt) }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center justify-between gap-4 py-4 border-y border-border/60 text-xs text-text-muted", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-9 h-9 rounded-full bg-accent-50 text-accent font-bold flex items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx(User, { className: "w-4 h-4" }) }),
@@ -56547,7 +56707,7 @@ function AppRoutes() {
 function App({ ssrData = null }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(SsrDataProvider, { value: ssrData, children: /* @__PURE__ */ jsxRuntimeExports.jsx(AuthProvider, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderAuthProvider, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(AppRoutes, {}) }) }) });
 }
-const SSR_BUILD_ID = "208a16a635f4b636";
+const SSR_BUILD_ID = "537993daefd83aa3";
 function renderSsrRoute(routeUrl, ssrData = null) {
   const seoCollector = { meta: null };
   const helmetContext = {};

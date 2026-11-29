@@ -26,6 +26,7 @@ const BASE_PROVIDER_GATE = {
   isDeleted: { $ne: true },
   verificationStatus: 'VERIFIED',
   publicationStatus: 'PUBLISHED',
+  isDevSample: { $ne: true },
 };
 
 const BASE_SERVICE_GATE = {
@@ -911,6 +912,7 @@ export async function searchPublicProviders(params = {}) {
     // Double-enforce public gate defensively
     if (
       provider.isDeleted === true ||
+      provider.isDevSample === true ||
       provider.verificationStatus !== 'VERIFIED' ||
       provider.publicationStatus !== 'PUBLISHED'
     ) {

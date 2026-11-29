@@ -1,5 +1,5 @@
 {
-  "buildId": "208a16a635f4b636",
+  "buildId": "537993daefd83aa3",
   "algorithm": "sha256-16",
   "sourceInputCount": 96,
   "sourceCounts": {
@@ -21,10 +21,10 @@
     "vite": "6.4.6"
   },
   "ssrEntry": "backend/ssr/entry-ssr.cjs",
-  "ssrBundleBytes": 3029768,
+  "ssrBundleBytes": 3036337,
   "clientAssets": {
     "scripts": [
-      "/assets/index-BuFcTaqX.js"
+      "/assets/index-m_rIVboE.js"
     ],
     "stylesheets": [
       "/assets/index-BvKjL_Vr.css"

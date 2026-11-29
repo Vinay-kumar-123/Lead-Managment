@@ -133,7 +133,8 @@ export const blogController = {
       const query = { status: 'published', isDeleted: { $ne: true } };
 
       if (category) {
-        query.category = new RegExp(`^${category}$`, 'i');
+        const cleanCategory = category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        query.category = new RegExp(`^${cleanCategory}$`, 'i');
       }
 
       if (search) {
@@ -147,25 +148,32 @@ export const blogController = {
 
       let articles = [];
       let total = 0;
+      let dbQueryFailed = false;
 
       if (isDbConnected) {
         try {
           articles = await Blog.find(query)
-            .select('-content') // exclude heavy content body from list endpoint
+            .select('-content -deletedAt -deletedBy -deleteReason -__v') // exclude content & internal moderation metadata
             .sort({ publishedAt: -1 })
             .skip((page - 1) * limit)
             .limit(limit)
             .lean();
           total = await Blog.countDocuments(query);
         } catch (dbErr) {
-          logger.warn('Failed querying articles from MongoDB, falling back to seed data', { error: dbErr.message });
+          dbQueryFailed = true;
+          logger.error('Failed querying articles from MongoDB', { error: dbErr.message });
         }
       }
 
-      // B2 Fix: Only fall back to defaultBlogs when DB is genuinely disconnected.
-      // A connected DB returning 0 results for a valid query returns empty — no seeded content injected.
+      if (dbQueryFailed) {
+        res.setHeader('Cache-Control', 'no-store');
+        return errorResponse(res, 'Editorial database temporarily unavailable. Please retry shortly.', 503);
+      }
+
+      // Preserve offline list preview fallback ONLY when MongoDB is genuinely disconnected.
+      // A connected DB returning 0 results returns empty — never injects hardcoded sample posts.
       if (!isDbConnected && articles.length === 0) {
-        let filtered = defaultBlogs.filter((b) => b.status === 'published');
+        let filtered = defaultBlogs.filter((b) => b.status === 'published' && b.isDeleted !== true);
         if (category) {
           filtered = filtered.filter((b) => b.category.toLowerCase() === category.toLowerCase());
         }
@@ -180,8 +188,9 @@ export const blogController = {
         }
 
         total = filtered.length;
-        // B3 Fix: Strip `content` field from fallback list responses to match DB query path behaviour
-        articles = filtered.slice((page - 1) * limit, page * limit).map(({ content: _, ...rest }) => rest);
+        articles = filtered
+          .slice((page - 1) * limit, page * limit)
+          .map(({ content: _content, deletedAt: _da, deletedBy: _db, deleteReason: _dr, ...rest }) => rest);
       }
 
       return successResponse(res, {
@@ -250,21 +259,18 @@ export const blogController = {
       if (isDbConnected) {
         try {
           // Strictly published non-deleted articles only
-          blog = await Blog.findOne({ slug: cleanSlug, status: 'published', isDeleted: { $ne: true } }).lean();
+          blog = await Blog.findOne({ slug: cleanSlug, status: 'published', isDeleted: { $ne: true } })
+            .select('-deletedAt -deletedBy -deleteReason -__v')
+            .lean();
         } catch (dbErr) {
           dbQueryFailed = true;
           logger.error('Failed querying article by slug in MongoDB', { slug: cleanSlug, error: dbErr.message });
         }
       }
 
-      if (dbQueryFailed) {
+      if (!isDbConnected || dbQueryFailed) {
         res.setHeader('Cache-Control', 'no-store');
         return errorResponse(res, 'Editorial database temporarily unavailable. Please retry shortly.', 503);
-      }
-
-      // Never fall back to defaultBlogs when MongoDB is connected — preserves unpublication & archival guarantees.
-      if (!isDbConnected && !blog) {
-        blog = defaultBlogs.find((b) => b.slug === cleanSlug && b.status === 'published');
       }
 
       if (!blog) {
@@ -274,26 +280,18 @@ export const blogController = {
 
       // Fetch related articles (same category, different slug)
       let related = [];
-      if (isDbConnected) {
-        try {
-          related = await Blog.find({
-            category: blog.category,
-            slug: { $ne: blog.slug },
-            status: 'published',
-            isDeleted: { $ne: true },
-          })
-            .select('title slug excerpt coverImage readingTimeMinutes publishedAt category')
-            .limit(3)
-            .lean();
-        } catch (relErr) {
-          // non-fatal related articles lookup
-        }
-      }
-
-      if (!isDbConnected && related.length === 0) {
-        related = defaultBlogs
-          .filter((b) => b.category === blog.category && b.slug !== blog.slug && b.status === 'published')
-          .slice(0, 3);
+      try {
+        related = await Blog.find({
+          category: blog.category,
+          slug: { $ne: blog.slug },
+          status: 'published',
+          isDeleted: { $ne: true },
+        })
+          .select('title slug excerpt coverImage readingTimeMinutes publishedAt category')
+          .limit(3)
+          .lean();
+      } catch (relErr) {
+        // non-fatal related articles lookup
       }
 
       return successResponse(res, {

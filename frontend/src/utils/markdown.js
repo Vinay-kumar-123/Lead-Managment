@@ -3,9 +3,12 @@ import { Link } from 'react-router-dom';
 
 function sanitizeLinkHref(rawHref) {
   const trimmed = String(rawHref || '').trim();
-  if (!trimmed) return null;
-  // Allow single-leading-slash internal paths (block protocol-relative //evil.com)
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  // Allow only strict single-leading-slash internal paths (block // and /\)
+  if (trimmed.startsWith('/')) {
+    if (/^\/[/\\]/.test(trimmed) || /\\/.test(trimmed)) {
+      return null;
+    }
     return { type: 'internal', href: trimmed };
   }
   try {
@@ -17,6 +20,83 @@ function sanitizeLinkHref(rawHref) {
     return null;
   }
   return null;
+}
+
+function renderAnchorNode(href, labelChildren, key) {
+  const safe = sanitizeLinkHref(href);
+  if (safe?.type === 'internal') {
+    return React.createElement(
+      Link,
+      {
+        key,
+        to: safe.href,
+        className: 'text-accent font-medium hover:underline',
+      },
+      ...(Array.isArray(labelChildren) ? labelChildren : [labelChildren])
+    );
+  }
+  if (safe?.type === 'external') {
+    return React.createElement(
+      'a',
+      {
+        key,
+        href: safe.href,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        className: 'text-accent font-medium hover:underline',
+      },
+      ...(Array.isArray(labelChildren) ? labelChildren : [labelChildren])
+    );
+  }
+  return Array.isArray(labelChildren)
+    ? React.createElement(React.Fragment, { key }, ...labelChildren)
+    : labelChildren;
+}
+
+function renderLinkLabelNodes(rawLabel, keyPrefix) {
+  const input = String(rawLabel || '');
+  const boldRegex = /\*\*([^*]+)\*\*/g;
+  const nodes = [];
+  let lastIndex = 0;
+  let idx = 0;
+  let match;
+  while ((match = boldRegex.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(input.slice(lastIndex, match.index));
+    }
+    nodes.push(
+      React.createElement(
+        'strong',
+        { key: `${keyPrefix}-lb-${idx++}`, className: 'font-semibold text-primary' },
+        match[1]
+      )
+    );
+    lastIndex = boldRegex.lastIndex;
+  }
+  if (lastIndex < input.length) {
+    nodes.push(input.slice(lastIndex));
+  }
+  return nodes.length > 0 ? nodes : [input];
+}
+
+function renderBoldInnerNodes(rawBold, keyPrefix) {
+  const input = String(rawBold || '');
+  const linkRegex = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+  const nodes = [];
+  let lastIndex = 0;
+  let idx = 0;
+  let match;
+  while ((match = linkRegex.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(input.slice(lastIndex, match.index));
+    }
+    nodes.push(renderAnchorNode(match[2], match[1], `${keyPrefix}-bl-${idx++}`));
+    lastIndex = linkRegex.lastIndex;
+  }
+  if (lastIndex < input.length) {
+    nodes.push(input.slice(lastIndex));
+  }
+  return nodes.length > 0 ? nodes : [input];
 }
 
 function renderInlineMarkdown(text, keyPrefix = 'inline') {
@@ -33,42 +113,13 @@ function renderInlineMarkdown(text, keyPrefix = 'inline') {
     }
     const key = `${keyPrefix}-${tokenIdx++}`;
     if (match[2] !== undefined && match[3] !== undefined) {
-      const safe = sanitizeLinkHref(match[3]);
-      if (safe?.type === 'internal') {
-        nodes.push(
-          React.createElement(
-            Link,
-            {
-              key,
-              to: safe.href,
-              className: 'text-accent font-medium hover:underline',
-            },
-            match[2]
-          )
-        );
-      } else if (safe?.type === 'external') {
-        nodes.push(
-          React.createElement(
-            'a',
-            {
-              key,
-              href: safe.href,
-              target: '_blank',
-              rel: 'noopener noreferrer',
-              className: 'text-accent font-medium hover:underline',
-            },
-            match[2]
-          )
-        );
-      } else {
-        nodes.push(match[2]);
-      }
+      nodes.push(renderAnchorNode(match[3], renderLinkLabelNodes(match[2], key), key));
     } else if (match[4] !== undefined) {
       nodes.push(
         React.createElement(
           'strong',
           { key, className: 'font-semibold text-primary' },
-          match[4]
+          ...renderBoldInnerNodes(match[4], key)
         )
       );
     } else if (match[5] !== undefined) {

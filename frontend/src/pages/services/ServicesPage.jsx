@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, FolderOpen } from 'lucide-react';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
 import { useCategories } from '../../hooks/useCategories.js';
 import { usePageSsr } from '../../context/SsrDataContext.jsx';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
+import EmptyState from '../../components/common/EmptyState.jsx';
 import ServiceCard from '../../components/marketplace/ServiceCard.jsx';
 import { services as seedServices } from '../../data/services.js';
 import {
@@ -29,6 +30,11 @@ export default function ServicesPage() {
     if (selectedCategory === 'all') return servicesList;
     return servicesList.filter((svc) => svc.categorySlug === selectedCategory);
   }, [servicesList, selectedCategory]);
+
+  const activeCategoryObj = useMemo(
+    () => categories.find((cat) => cat.slug === selectedCategory) || null,
+    [categories, selectedCategory]
+  );
 
   const canonicalUrl = buildCanonical('/services');
   const description =
@@ -73,41 +79,93 @@ export default function ServicesPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 mb-8" role="group" aria-label="Filter services by category">
-          <button
-            type="button"
-            onClick={() => setSelectedCategory('all')}
-            className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${
-              selectedCategory === 'all'
-                ? 'bg-primary text-white shadow-sm'
-                : 'bg-white text-text-muted border border-border hover:bg-surface-muted'
-            }`}
+        <section aria-labelledby="services-directory-heading" className="mb-14">
+          <h2
+            id="services-directory-heading"
+            className="text-xl sm:text-2xl font-bold text-primary mb-4"
           >
-            All Services ({servicesList.length})
-          </button>
-          {categories.map((cat) => (
+            Browse Curated Services by Vertical
+          </h2>
+
+          <div className="flex flex-wrap gap-2 mb-8" role="group" aria-label="Filter services by category">
             <button
-              key={cat.slug}
               type="button"
-              onClick={() => setSelectedCategory(cat.slug)}
+              onClick={() => setSelectedCategory('all')}
               className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${
-                selectedCategory === cat.slug
+                selectedCategory === 'all'
                   ? 'bg-primary text-white shadow-sm'
                   : 'bg-white text-text-muted border border-border hover:bg-surface-muted'
               }`}
             >
-              {cat.name}
+              All Services ({servicesList.length})
             </button>
-          ))}
-        </div>
+            {categories.map((cat) => (
+              <button
+                key={cat.slug}
+                type="button"
+                onClick={() => setSelectedCategory(cat.slug)}
+                className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors ${
+                  selectedCategory === cat.slug
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'bg-white text-text-muted border border-border hover:bg-surface-muted'
+                }`}
+              >
+                {cat.name}
+              </button>
+            ))}
+          </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 mb-14">
-          {filteredServices.map((service) => (
-            <div key={service.slug} className="h-full">
-              <ServiceCard service={service} />
+          {filteredServices.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+              {filteredServices.map((service) => (
+                <div key={service.slug} className="h-full">
+                  <ServiceCard service={service} />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          ) : (
+            <EmptyState
+              icon={FolderOpen}
+              title={
+                activeCategoryObj
+                  ? `No Curated Service Guides Yet for ${activeCategoryObj.name}`
+                  : 'No Matching Services Found'
+              }
+              description={
+                activeCategoryObj
+                  ? `Structured service detail guides under ${activeCategoryObj.name} are not published yet. Explore the category directory, browse verified providers in this vertical, or submit a custom requirement.`
+                  : 'Try viewing all curated services or exploring our main category directories.'
+              }
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory('all')}
+                    className="btn-primary text-xs sm:text-sm py-2.5 px-5"
+                  >
+                    Show All Curated Services
+                  </button>
+                  {activeCategoryObj && (
+                    <>
+                      <Link
+                        to={`/categories/${encodeURIComponent(activeCategoryObj.slug)}`}
+                        className="btn-secondary text-xs sm:text-sm py-2.5 px-5"
+                      >
+                        Explore {activeCategoryObj.name}
+                      </Link>
+                      <Link
+                        to={`/providers?category=${encodeURIComponent(activeCategoryObj.slug)}`}
+                        className="text-xs sm:text-sm font-semibold text-accent hover:underline px-2 py-2"
+                      >
+                        Browse Category Providers
+                      </Link>
+                    </>
+                  )}
+                </div>
+              }
+            />
+          )}
+        </section>
 
         <div className="bg-white rounded-xl border border-border/80 p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
           <div className="flex items-start gap-4">

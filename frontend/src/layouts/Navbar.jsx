@@ -6,6 +6,7 @@ import { useProviderAuth } from '../context/ProviderAuthContext.jsx';
 
 const navLinks = [
   { label: 'Categories', href: '/categories' },
+  { label: 'Services', href: '/services' },
   { label: 'Providers', href: '/providers' },
   { label: 'Blog', href: '/blog' },
   { label: 'About', href: '/about' },

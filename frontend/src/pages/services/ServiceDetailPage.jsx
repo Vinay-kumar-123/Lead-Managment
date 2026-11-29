@@ -11,6 +11,7 @@ import { getServiceBySlug, services } from '../../data/services.js';
 import providerService from '../../services/providerService.js';
 import {
   buildBreadcrumbSchema,
+  buildCanonical,
   buildServiceSchema,
   buildFaqSchema,
 } from '../../utils/seo.js';
@@ -48,7 +49,7 @@ export default function ServiceDetailPage() {
 
   const service =
     (ssrMatched && ssrPage?.status === 'success' ? ssrPage.service : null) ||
-    (ssrMatched && ssrPage?.status === 'not_found' ? null : getServiceBySlug(slug));
+    (ssrMatched && ssrPage?.status === 'not_found' ? null : getServiceBySlug(normalizedSlug));
 
   // Accordion state for FAQs
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
@@ -105,11 +106,13 @@ export default function ServiceDetailPage() {
     : null;
 
   usePageMeta({
-    title: service ? `${service.name} Services — Dealsathi` : 'Service Not Found — Dealsathi',
+    title: service
+      ? service.metaTitle || `${service.name} Services — Dealsathi`
+      : 'Service Not Found — Dealsathi',
     description: service
       ? service.metaDescription || service.description
       : 'The requested service does not exist in the Dealsathi catalog.',
-    canonical: service ? `https://dealsathi.in/services/${service.slug}` : null,
+    canonical: service ? buildCanonical(`/services/${service.slug}`) : null,
     robots: service ? null : 'noindex, nofollow',
     jsonLd: serviceJsonLd,
   });
@@ -315,7 +318,7 @@ export default function ServiceDetailPage() {
               </p>
             </div>
             <Link
-              to={`/providers?search=${encodeURIComponent(service.name)}`}
+              to={`/providers?category=${encodeURIComponent(service.categorySlug)}&subcategory=${encodeURIComponent(service.subcategorySlug || service.slug)}`}
               className="text-xs sm:text-sm font-semibold text-accent hover:underline inline-flex items-center gap-1"
             >
               <span>View All Matching Providers</span>
