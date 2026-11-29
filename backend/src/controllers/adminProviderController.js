@@ -7,6 +7,11 @@ import deletionService, { assertValidObjectId } from '../services/deletionServic
 import { escapeRegex, createSlug as createCategorySlug } from '../services/categoryService.js';
 import { normalizeKeywords } from '../config/searchDictionary.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
+import {
+  parsePaginationParams,
+  buildPaginationMeta,
+  sendPaginatedArrayResponse,
+} from '../utils/pagination.js';
 import { logAdminActivity } from '../services/activityLogger.js';
 import logger from '../utils/logger.js';
 
@@ -147,8 +152,25 @@ export const adminProviderController = {
         ];
       }
 
-      const applications = await Lead.find(query).sort({ createdAt: -1 }).lean();
-      return successResponse(res, applications);
+      const { page, limit, skip } = parsePaginationParams(req.query, {
+        defaultLimit: 15,
+        maxLimit: 100,
+      });
+
+      const [applications, totalRecords] = await Promise.all([
+        Lead.find(query)
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Lead.countDocuments(query),
+      ]);
+
+      return sendPaginatedArrayResponse(
+        res,
+        applications,
+        buildPaginationMeta({ page, limit, totalRecords })
+      );
     } catch (err) {
       return handleControllerError(err, res, next);
     }
@@ -388,8 +410,25 @@ export const adminProviderController = {
         ];
       }
 
-      const providers = await Provider.find(query).sort({ createdAt: -1 }).lean();
-      return successResponse(res, providers);
+      const { page, limit, skip } = parsePaginationParams(req.query, {
+        defaultLimit: 15,
+        maxLimit: 100,
+      });
+
+      const [providers, totalRecords] = await Promise.all([
+        Provider.find(query)
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Provider.countDocuments(query),
+      ]);
+
+      return sendPaginatedArrayResponse(
+        res,
+        providers,
+        buildPaginationMeta({ page, limit, totalRecords })
+      );
     } catch (err) {
       return handleControllerError(err, res, next);
     }
@@ -545,8 +584,25 @@ export const adminProviderController = {
         ];
       }
 
-      const enquiries = await Lead.find(query).sort({ createdAt: -1 }).lean();
-      return successResponse(res, enquiries);
+      const { page, limit, skip } = parsePaginationParams(req.query, {
+        defaultLimit: 15,
+        maxLimit: 100,
+      });
+
+      const [enquiries, totalRecords] = await Promise.all([
+        Lead.find(query)
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Lead.countDocuments(query),
+      ]);
+
+      return sendPaginatedArrayResponse(
+        res,
+        enquiries,
+        buildPaginationMeta({ page, limit, totalRecords })
+      );
     } catch (err) {
       return handleControllerError(err, res, next);
     }
@@ -975,15 +1031,25 @@ export const adminProviderController = {
    */
   async getActivityLogs(req, res, next) {
     try {
-      const { limit = 50 } = req.query;
-      const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+      const { page, limit, skip } = parsePaginationParams(req.query, {
+        defaultLimit: 20,
+        maxLimit: 100,
+      });
 
-      const logs = await ActivityLog.find()
-        .sort({ createdAt: -1 })
-        .limit(parsedLimit)
-        .lean();
+      const [logs, totalRecords] = await Promise.all([
+        ActivityLog.find()
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        ActivityLog.countDocuments(),
+      ]);
 
-      return successResponse(res, logs);
+      return sendPaginatedArrayResponse(
+        res,
+        logs,
+        buildPaginationMeta({ page, limit, totalRecords })
+      );
     } catch (err) {
       next(err);
     }

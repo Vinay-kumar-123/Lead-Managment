@@ -9,13 +9,20 @@ export default function EmptyState({
   actionLabel,
   actionHref,
   action,
+  headingAs = 'h3',
 }) {
+  const HeadingTag = headingAs === 'h1' || headingAs === 'h2' ? headingAs : 'h3';
+  const headingClass =
+    HeadingTag === 'h1'
+      ? 'text-2xl sm:text-3xl font-extrabold text-primary mb-2'
+      : 'text-lg sm:text-xl font-bold text-primary mb-2';
+
   return (
     <div className="flex flex-col items-center justify-center py-16 px-4 text-center bg-white rounded-md border border-border">
       <div className="w-14 h-14 rounded-full bg-accent-50 flex items-center justify-center mb-4">
         <Icon size={26} className="text-accent" aria-hidden="true" />
       </div>
-      <h3 className="text-lg sm:text-xl font-bold text-primary mb-2">{title}</h3>
+      <HeadingTag className={headingClass}>{title}</HeadingTag>
       {description && (
         <p className="text-text-muted text-sm max-w-md leading-relaxed mb-6">
           {description}

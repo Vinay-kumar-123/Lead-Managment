@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout.jsx';
+import Pagination from '../../components/common/Pagination.jsx';
 import api from '../../services/api.js';
 import {
   Activity,
@@ -14,33 +16,91 @@ import {
   Lock,
 } from 'lucide-react';
 
+const ADMIN_LOGS_PAGE_SIZE = 20;
+
 export default function AdminActivityLogsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const currentPage = Math.max(1, parseInt(searchParams.get('page'), 10) || 1);
+
   const [logs, setLogs] = useState([]);
+  const [pagination, setPagination] = useState({
+    currentPage: 1,
+    limit: ADMIN_LOGS_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0,
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const abortControllerRef = useRef(null);
 
-  const fetchLogs = () => {
+  const fetchLogs = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsLoading(true);
+    setError('');
+    const query = new URLSearchParams({
+      page: String(currentPage),
+      limit: String(ADMIN_LOGS_PAGE_SIZE),
+    });
+
     api
-      .get('/admin/activity-logs?limit=50')
+      .get(`/admin/activity-logs?${query.toString()}`, { signal: controller.signal })
       .then((res) => {
+        if (controller.signal.aborted) return;
         if (res.success && Array.isArray(res.data)) {
+          const meta = res.pagination || {
+            currentPage,
+            limit: ADMIN_LOGS_PAGE_SIZE,
+            totalRecords: res.data.length,
+            totalPages: res.data.length > 0 ? 1 : 0,
+          };
+          if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+            const next = new URLSearchParams(searchParams);
+            next.set('page', String(meta.totalPages));
+            setSearchParams(next, { replace: true });
+            return;
+          }
+          if (meta.totalPages === 0 && currentPage > 1) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('page');
+            setSearchParams(next, { replace: true });
+            return;
+          }
           setLogs(res.data);
+          setPagination(meta);
         } else {
           setLogs([]);
         }
       })
       .catch((err) => {
+        if (err?.name === 'AbortError' || controller.signal.aborted) return;
         setError(err.message || 'Error fetching activity logs');
       })
       .finally(() => {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       });
-  };
+  }, [currentPage, searchParams, setSearchParams]);
 
   useEffect(() => {
     fetchLogs();
-  }, []);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [currentPage]);
+
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete('page');
+    } else {
+      next.set('page', String(targetPage));
+    }
+    setSearchParams(next);
+  };
 
   const getActionBadge = (action) => {
     if (action.includes('PERMANENTLY_DELETED')) {
@@ -77,6 +137,12 @@ export default function AdminActivityLogsPage() {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+        {error && (
+          <div className="p-4 m-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+            {error}
+          </div>
+        )}
+
         {isLoading ? (
           <div className="p-16 text-center">
             <div className="w-8 h-8 border-3 border-[#FF6A03] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
@@ -137,6 +203,21 @@ export default function AdminActivityLogsPage() {
               </tbody>
             </table>
           </div>
+        )}
+
+        {!isLoading && !error && (
+          <Pagination
+            currentPage={currentPage}
+            totalPages={pagination.totalPages}
+            totalRecords={pagination.totalRecords}
+            limit={pagination.limit || ADMIN_LOGS_PAGE_SIZE}
+            itemLabel="audit logs"
+            onPageChange={handlePageChange}
+            isLoading={isLoading}
+            ariaLabel="Activity Logs Pagination"
+            variant="admin"
+            showSinglePageSummary
+          />
         )}
       </div>
     </AdminLayout>

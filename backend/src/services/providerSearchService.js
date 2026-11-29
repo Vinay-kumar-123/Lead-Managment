@@ -963,17 +963,24 @@ export async function searchPublicProviders(params = {}) {
     locationRelaxationReason = `No exact matches found in ${parsed.locationInfo.entry.display}. Showing verified providers in nearby areas (${nearbyCityNames.join(', ')}).`;
   }
 
-  // Sort BEFORE pagination (Requirement 2)
+  // Sort BEFORE pagination with deterministic _id/slug tie-breaker
   selectedResults.sort((a, b) => {
+    const idCompare = () =>
+      String(b.provider._id || b.provider.slug || '').localeCompare(
+        String(a.provider._id || a.provider.slug || '')
+      );
+
     if (effectiveSort === 'newest') {
       const dateDiff = new Date(b.provider.publishedAt || 0) - new Date(a.provider.publishedAt || 0);
       if (dateDiff !== 0) return dateDiff;
-      return b.relEval.score - a.relEval.score;
+      const relDiff = b.relEval.score - a.relEval.score;
+      return relDiff !== 0 ? relDiff : idCompare();
     }
     if (effectiveSort === 'experience') {
       const expDiff = (b.provider.experienceYears || 0) - (a.provider.experienceYears || 0);
       if (expDiff !== 0) return expDiff;
-      return b.relEval.score - a.relEval.score;
+      const relDiff = b.relEval.score - a.relEval.score;
+      return relDiff !== 0 ? relDiff : idCompare();
     }
     // Default: 'relevance'
     if (b.relEval.score !== a.relEval.score) {
@@ -982,7 +989,8 @@ export async function searchPublicProviders(params = {}) {
     if (b.locEval.tierRank !== a.locEval.tierRank) {
       return b.locEval.tierRank - a.locEval.tierRank;
     }
-    return new Date(b.provider.publishedAt || 0) - new Date(a.provider.publishedAt || 0);
+    const dateDiff = new Date(b.provider.publishedAt || 0) - new Date(a.provider.publishedAt || 0);
+    return dateDiff !== 0 ? dateDiff : idCompare();
   });
 
   // Compute lightweight facets from full ranked set before pagination
@@ -1055,6 +1063,8 @@ export async function searchPublicProviders(params = {}) {
     page: safePage,
     limit: parsedLimit,
     totalPages,
+    hasNextPage: total > 0 && safePage < totalPages,
+    hasPreviousPage: total > 0 && safePage > 1,
     sort: effectiveSort,
     meta: {
       parsedService: parsed.serviceText,

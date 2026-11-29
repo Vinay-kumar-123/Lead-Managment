@@ -3,6 +3,11 @@ import Provider from '../models/Provider.js';
 import deletionService, { assertValidObjectId } from '../services/deletionService.js';
 import { escapeRegex } from '../services/categoryService.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
+import {
+  parsePaginationParams,
+  buildPaginationMeta,
+  sendPaginatedArrayResponse,
+} from '../utils/pagination.js';
 import { logAdminActivity } from '../services/activityLogger.js';
 
 function handleServiceControllerError(err, res, next) {
@@ -70,10 +75,20 @@ export const adminServiceController = {
         ];
       }
 
-      const services = await ProviderService.find(query)
-        .populate('providerId', 'businessName slug city verificationStatus publicationStatus isDeleted')
-        .sort({ createdAt: -1 })
-        .lean();
+      const { page, limit, skip } = parsePaginationParams(req.query, {
+        defaultLimit: 15,
+        maxLimit: 100,
+      });
+
+      const [services, totalRecords] = await Promise.all([
+        ProviderService.find(query)
+          .populate('providerId', 'businessName slug city verificationStatus publicationStatus isDeleted')
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        ProviderService.countDocuments(query),
+      ]);
 
       const formatted = services.map((s) => ({
         ...s,
@@ -84,7 +99,11 @@ export const adminServiceController = {
             : String(s.providerId || ''),
       }));
 
-      return successResponse(res, formatted);
+      return sendPaginatedArrayResponse(
+        res,
+        formatted,
+        buildPaginationMeta({ page, limit, totalRecords })
+      );
     } catch (err) {
       return handleServiceControllerError(err, res, next);
     }

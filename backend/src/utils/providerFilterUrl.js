@@ -140,13 +140,22 @@ export function evaluateProviderFilterRequest({
   const cleanSiteUrl = String(siteUrl || 'https://dealsathi.in').replace(/\/+$/, '');
   const canonicalUrl = `${cleanSiteUrl}${canonicalPath}`;
 
-  // Redirect clean filter URLs when aliases (`location`), casing, page=1, empty keys, or unsorted keys occur
+  // Redirect clean filter URLs when aliases (`location`), casing, page=1, empty keys, or unsorted keys occur,
+  // and normalize non-canonical `/providers` path case/trailing slash across interactive filter URLs too.
+  const qIndex = String(originalUrl || '').indexOf('?');
+  const rawPathPart = qIndex === -1 ? String(originalUrl || '/providers') : String(originalUrl).slice(0, qIndex);
+  const rawQsPart = qIndex === -1 ? '' : String(originalUrl).slice(qIndex + 1);
+  const hasNonCanonicalPath = rawPathPart !== '/providers';
   const hasInteractiveParams = Boolean(search || sort || strictLocation || hasUnsupportedParams);
-  if (!hasInteractiveParams) {
-    const qIndex = String(originalUrl || '').indexOf('?');
-    const rawPathPart = qIndex === -1 ? String(originalUrl || '/providers') : String(originalUrl).slice(0, qIndex);
-    const rawQsPart = qIndex === -1 ? '' : String(originalUrl).slice(qIndex + 1);
-    const hasTrailingSlash = rawPathPart.length > 1 && rawPathPart.endsWith('/');
+
+  if (hasInteractiveParams) {
+    if (hasNonCanonicalPath) {
+      return {
+        action: 'redirect',
+        location: rawQsPart ? `/providers?${rawQsPart}` : '/providers',
+      };
+    }
+  } else {
     const hasDuplicates =
       hasDuplicateParam(query, 'category') ||
       hasDuplicateParam(query, 'subcategory') ||
@@ -155,7 +164,7 @@ export function evaluateProviderFilterRequest({
       hasDuplicateParam(query, 'page');
 
     if (
-      hasTrailingSlash ||
+      hasNonCanonicalPath ||
       hasDuplicates ||
       rawLocation !== '' ||
       rawQsPart !== canonicalQs

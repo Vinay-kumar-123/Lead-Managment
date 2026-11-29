@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { buildBreadcrumbSchema, buildCanonical } from '../../utils/seo.js';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import leadService from '../../services/leadService.js';
@@ -32,7 +33,8 @@ export default function ContactPage() {
   usePageMeta({
     title: 'Contact Us — Dealsathi Communication & Support Desk',
     description: 'Get in touch with the Dealsathi marketplace team for customer enquiries, partner verification assistance, and general platform support.',
-    canonical: 'https://dealsathi.in/contact',
+    canonical: buildCanonical('/contact'),
+    jsonLd: buildBreadcrumbSchema([{ name: 'Contact Us', path: '/contact' }]),
   });
 
   const [formData, setFormData] = useState({

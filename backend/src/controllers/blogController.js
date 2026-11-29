@@ -1,6 +1,7 @@
 import Blog from '../models/Blog.js';
 import env from '../config/env.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
+import { parsePaginationParams, buildPaginationMeta } from '../utils/pagination.js';
 import logger from '../utils/logger.js';
 import mongoose from 'mongoose';
 
@@ -121,8 +122,10 @@ export const blogController = {
    */
   async getBlogs(req, res, next) {
     try {
-      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-      const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 9));
+      const { page, limit, skip } = parsePaginationParams(req.query, {
+        defaultLimit: 10,
+        maxLimit: 50,
+      });
       const category = (req.query.category || '').trim();
       // B1 Fix: Cap search input to 200 characters before any regex construction
       const search = (req.query.search || '').trim().slice(0, 200);
@@ -152,13 +155,15 @@ export const blogController = {
 
       if (isDbConnected) {
         try {
-          articles = await Blog.find(query)
-            .select('-content -deletedAt -deletedBy -deleteReason -__v') // exclude content & internal moderation metadata
-            .sort({ publishedAt: -1 })
-            .skip((page - 1) * limit)
-            .limit(limit)
-            .lean();
-          total = await Blog.countDocuments(query);
+          [articles, total] = await Promise.all([
+            Blog.find(query)
+              .select('-content -deletedAt -deletedBy -deleteReason -__v') // exclude content & internal moderation metadata
+              .sort({ publishedAt: -1, _id: -1 })
+              .skip(skip)
+              .limit(limit)
+              .lean(),
+            Blog.countDocuments(query),
+          ]);
         } catch (dbErr) {
           dbQueryFailed = true;
           logger.error('Failed querying articles from MongoDB', { error: dbErr.message });
@@ -189,18 +194,13 @@ export const blogController = {
 
         total = filtered.length;
         articles = filtered
-          .slice((page - 1) * limit, page * limit)
+          .slice(skip, skip + limit)
           .map(({ content: _content, deletedAt: _da, deletedBy: _db, deleteReason: _dr, ...rest }) => rest);
       }
 
       return successResponse(res, {
         blogs: articles,
-        pagination: {
-          page,
-          limit,
-          total,
-          pages: Math.ceil(total / limit) || 1,
-        },
+        pagination: buildPaginationMeta({ page, limit, totalRecords: total }),
       });
     } catch (err) {
       logger.error('Error fetching blog list', { error: err.message });

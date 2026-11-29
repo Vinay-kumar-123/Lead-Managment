@@ -122,6 +122,7 @@ export default function ServiceDetailPage() {
       <div className="bg-background min-h-[70vh] flex items-center justify-center py-16 px-4">
         <EmptyState
           icon={FileQuestion}
+          headingAs="h1"
           title="Service Not Found"
           description={`We couldn't locate a service offering for "${slug}". Browse all categories to explore our full list of offerings.`}
           actionLabel="Browse Marketplace Categories"

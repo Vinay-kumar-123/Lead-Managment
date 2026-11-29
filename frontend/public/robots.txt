@@ -3,5 +3,8 @@ Allow: /
 Disallow: /api/
 Disallow: /admin
 Disallow: /admin/
+Disallow: /provider/
+Disallow: /render/
+Disallow: /seo-probe
 
 Sitemap: https://dealsathi.in/sitemap.xml

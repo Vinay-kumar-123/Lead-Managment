@@ -49278,6 +49278,16 @@ function buildCanonical(path = "") {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
   return `${siteConfig.url}${cleanPath}`;
 }
+const CITY_ACRONYM_WORDS = /* @__PURE__ */ new Set(["ncr", "bkc"]);
+function normalizeCityDisplay(rawCity) {
+  const collapsed = String(rawCity || "").trim().replace(/\s+/g, " ");
+  if (!collapsed) return "";
+  return collapsed.split(" ").map((word) => {
+    const lower = word.toLowerCase();
+    if (CITY_ACRONYM_WORDS.has(lower)) return lower.toUpperCase();
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  }).join(" ");
+}
 function resolveAbsoluteImageUrl(rawUrl) {
   const trimmed = String(rawUrl || "").trim();
   if (!trimmed || /[\u0000-\u001F\u007F\\]/.test(trimmed) || /^\/assets\/blog\//i.test(trimmed) || /^\/uploads\//i.test(trimmed)) {
@@ -49751,7 +49761,7 @@ const getServicesByCategory = (categorySlug) => {
   return services.filter((s) => s.categorySlug === clean);
 };
 const blogService = {
-  async getBlogs({ page = 1, limit = 9, category = "", search = "", signal } = {}) {
+  async getBlogs({ page = 1, limit = 10, category = "", search = "", signal } = {}) {
     const params = new URLSearchParams({ page, limit });
     if (category) params.append("category", category);
     if (search) params.append("search", search);
@@ -50591,11 +50601,14 @@ function EmptyState({
   description = "We couldn’t find any matching records for your request.",
   actionLabel,
   actionHref,
-  action
+  action,
+  headingAs = "h3"
 }) {
+  const HeadingTag = headingAs === "h1" || headingAs === "h2" ? headingAs : "h3";
+  const headingClass = HeadingTag === "h1" ? "text-2xl sm:text-3xl font-extrabold text-primary mb-2" : "text-lg sm:text-xl font-bold text-primary mb-2";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center justify-center py-16 px-4 text-center bg-white rounded-md border border-border", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-14 h-14 rounded-full bg-accent-50 flex items-center justify-center mb-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Icon2, { size: 26, className: "text-accent", "aria-hidden": "true" }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-lg sm:text-xl font-bold text-primary mb-2", children: title }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(HeadingTag, { className: headingClass, children: title }),
     description && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-text-muted text-sm max-w-md leading-relaxed mb-6", children: description }),
     actionHref && actionLabel && /* @__PURE__ */ jsxRuntimeExports.jsx(distExports.Link, { to: actionHref, className: "btn-primary text-sm py-2.5 px-5", children: actionLabel }),
     action && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-2", children: action })
@@ -51118,6 +51131,7 @@ function CategoryDetailPage() {
       EmptyState,
       {
         icon: FolderOpen,
+        headingAs: "h1",
         title: "Category Not Found",
         description: `We couldn't find a marketplace category matching "${slug}". Please browse our full directory to discover available verticals.`,
         actionLabel: "Browse All Categories",
@@ -51507,6 +51521,7 @@ function ServiceDetailPage() {
       EmptyState,
       {
         icon: FileQuestionMark,
+        headingAs: "h1",
         title: "Service Not Found",
         description: `We couldn't locate a service offering for "${slug}". Browse all categories to explore our full list of offerings.`,
         actionLabel: "Browse Marketplace Categories",
@@ -51695,6 +51710,209 @@ function ServiceDetailPage() {
     ] })
   ] });
 }
+function buildPaginationRange(currentPage, totalPages) {
+  if (totalPages <= 1) return [];
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+  }
+  const items = [1];
+  const windowStart = Math.max(2, currentPage - 1);
+  const windowEnd = Math.min(totalPages - 1, currentPage + 1);
+  if (windowStart > 2) {
+    items.push("ellipsis-left");
+  }
+  for (let p = windowStart; p <= windowEnd; p++) {
+    items.push(p);
+  }
+  if (windowEnd < totalPages - 1) {
+    items.push("ellipsis-right");
+  }
+  items.push(totalPages);
+  return items;
+}
+function Pagination({
+  currentPage = 1,
+  totalPages = 1,
+  totalRecords = 0,
+  limit = 10,
+  itemLabel = "records",
+  onPageChange,
+  buildHref,
+  isLoading = false,
+  ariaLabel = "Pagination",
+  variant = "public",
+  showSinglePageSummary = false,
+  className = ""
+}) {
+  const safeTotal = Math.max(0, Number(totalRecords) || 0);
+  const safeLimit = Math.max(1, Number(limit) || 10);
+  const safeTotalPages = Math.max(
+    0,
+    Number(totalPages) || (safeTotal > 0 ? Math.ceil(safeTotal / safeLimit) : 0)
+  );
+  const safeCurrent = Math.max(1, Number(currentPage) || 1);
+  if (safeTotalPages <= 1) {
+    if (showSinglePageSummary && safeTotal > 0) {
+      const endRecord2 = Math.min(safeTotal, safeCurrent * safeLimit);
+      const startRecord2 = Math.min(endRecord2, (safeCurrent - 1) * safeLimit + 1);
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "div",
+        {
+          className: `flex items-center justify-between text-xs ${variant === "admin" ? "text-slate-500 px-4 py-3 border-t border-slate-100 bg-slate-50/60" : "text-text-muted pt-4"} ${className}`,
+          children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+            "Showing ",
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { className: variant === "admin" ? "text-slate-800" : "text-primary", children: [
+              startRecord2,
+              "–",
+              endRecord2
+            ] }),
+            " of",
+            " ",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: variant === "admin" ? "text-slate-800" : "text-primary", children: safeTotal }),
+            " ",
+            itemLabel
+          ] })
+        }
+      );
+    }
+    return null;
+  }
+  const clampedCurrent = Math.min(safeCurrent, safeTotalPages);
+  const startRecord = safeTotal > 0 ? (clampedCurrent - 1) * safeLimit + 1 : 0;
+  const endRecord = safeTotal > 0 ? Math.min(clampedCurrent * safeLimit, safeTotal) : 0;
+  const pageItems = buildPaginationRange(clampedCurrent, safeTotalPages);
+  const hasPrev = clampedCurrent > 1;
+  const hasNext = clampedCurrent < safeTotalPages;
+  const isAdmin = variant === "admin";
+  const baseBtnClass = isAdmin ? "inline-flex items-center justify-center min-w-[34px] h-8 px-2.5 rounded-lg text-xs font-semibold border transition-colors" : "inline-flex items-center justify-center min-w-[36px] h-9 px-3 rounded-lg text-xs font-semibold border transition-colors";
+  const inactiveBtnClass = isAdmin ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900" : "border-border bg-white text-primary hover:border-accent hover:text-accent";
+  const activeBtnClass = isAdmin ? "border-slate-900 bg-slate-900 text-white" : "border-accent bg-accent text-white shadow-2xs";
+  const disabledBtnClass = isAdmin ? "border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed" : "border-border/70 bg-slate-50 text-text-muted/40 cursor-not-allowed";
+  const renderControl = ({ targetPage, disabled, isActive, ariaLabelProp, children, key }) => {
+    const styleClass = `${baseBtnClass} ${disabled ? disabledBtnClass : isActive ? activeBtnClass : inactiveBtnClass} ${isLoading && !disabled ? "opacity-70 pointer-events-none" : ""}`;
+    if (disabled) {
+      return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: styleClass, "aria-disabled": "true", "aria-label": ariaLabelProp, children }, key);
+    }
+    if (typeof buildHref === "function") {
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(
+        distExports.Link,
+        {
+          to: buildHref(targetPage),
+          onClick: (e) => {
+            if (isLoading) {
+              e.preventDefault();
+              return;
+            }
+            if (typeof onPageChange === "function") {
+              onPageChange(targetPage, e);
+            }
+          },
+          className: styleClass,
+          "aria-label": ariaLabelProp,
+          "aria-current": isActive ? "page" : void 0,
+          children
+        },
+        key
+      );
+    }
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "button",
+      {
+        type: "button",
+        disabled: isLoading,
+        onClick: () => onPageChange == null ? void 0 : onPageChange(targetPage),
+        className: `${styleClass} cursor-pointer`,
+        "aria-label": ariaLabelProp,
+        "aria-current": isActive ? "page" : void 0,
+        children
+      },
+      key
+    );
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "div",
+    {
+      className: `flex flex-col sm:flex-row items-center justify-between gap-3 ${isAdmin ? "px-4 py-3.5 border-t border-slate-200 bg-slate-50/70" : "pt-8 mt-2 border-t border-border/60"} ${className}`,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: `text-xs ${isAdmin ? "text-slate-500" : "text-text-muted"}`, children: safeTotal > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+          "Showing",
+          " ",
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { className: isAdmin ? "text-slate-900" : "text-primary", children: [
+            startRecord,
+            "–",
+            endRecord
+          ] }),
+          " ",
+          "of",
+          " ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: isAdmin ? "text-slate-900" : "text-primary", children: safeTotal }),
+          " ",
+          itemLabel
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+          "Page ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: isAdmin ? "text-slate-900" : "text-primary", children: clampedCurrent }),
+          " of",
+          " ",
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: isAdmin ? "text-slate-900" : "text-primary", children: safeTotalPages })
+        ] }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { "aria-label": ariaLabel, className: "flex items-center gap-1.5 flex-wrap justify-center", children: [
+          renderControl({
+            key: "prev",
+            targetPage: Math.max(1, clampedCurrent - 1),
+            disabled: !hasPrev,
+            isActive: false,
+            ariaLabelProp: "Previous page",
+            children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronLeft, { className: "w-3.5 h-3.5", "aria-hidden": "true" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Previous" })
+            ] })
+          }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "hidden sm:flex items-center gap-1", children: pageItems.map(
+            (item) => typeof item === "string" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "span",
+              {
+                className: `px-1.5 text-xs select-none ${isAdmin ? "text-slate-400" : "text-text-muted"}`,
+                "aria-hidden": "true",
+                children: "..."
+              },
+              item
+            ) : renderControl({
+              key: `page-${item}`,
+              targetPage: item,
+              disabled: false,
+              isActive: item === clampedCurrent,
+              ariaLabelProp: `Page ${item}`,
+              children: item
+            })
+          ) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "span",
+            {
+              className: `sm:hidden text-xs font-semibold px-2 ${isAdmin ? "text-slate-700" : "text-primary"}`,
+              children: [
+                "Page ",
+                clampedCurrent,
+                " of ",
+                safeTotalPages
+              ]
+            }
+          ),
+          renderControl({
+            key: "next",
+            targetPage: Math.min(safeTotalPages, clampedCurrent + 1),
+            disabled: !hasNext,
+            isActive: false,
+            ariaLabelProp: "Next page",
+            children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Next" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { className: "w-3.5 h-3.5", "aria-hidden": "true" })
+            ] })
+          })
+        ] })
+      ]
+    }
+  );
+}
 function buildClientProviderSeo({
   categorySlug,
   subcategorySlug,
@@ -51720,11 +51938,11 @@ function buildClientProviderSeo({
   const catObj = categorySlug ? getCategoryBySlug(categorySlug) : null;
   const cleanSub = String(subcategorySlug || "").toLowerCase().trim();
   const subObj = catObj && cleanSub ? (catObj.subcategories || []).find((s) => s.slug === cleanSub && s.isActive !== false) : null;
-  const cleanCity = String(city || "").trim();
+  const cleanCity = normalizeCityDisplay(city);
   const subjectLabel = (subObj == null ? void 0 : subObj.name) || (catObj == null ? void 0 : catObj.name) || "";
   const canonicalParams = new URLSearchParams();
-  if ((catObj == null ? void 0 : catObj.slug) || categorySlug) {
-    canonicalParams.set("category", (catObj == null ? void 0 : catObj.slug) || categorySlug);
+  if (catObj == null ? void 0 : catObj.slug) {
+    canonicalParams.set("category", catObj.slug);
   }
   if (cleanCity) {
     canonicalParams.set("city", cleanCity);
@@ -51732,8 +51950,8 @@ function buildClientProviderSeo({
   if (page > 1) {
     canonicalParams.set("page", String(page));
   }
-  if ((subObj == null ? void 0 : subObj.slug) || cleanSub) {
-    canonicalParams.set("subcategory", (subObj == null ? void 0 : subObj.slug) || cleanSub);
+  if (subObj == null ? void 0 : subObj.slug) {
+    canonicalParams.set("subcategory", subObj.slug);
   }
   const canonicalQs = canonicalParams.toString();
   const canonical = buildCanonical(canonicalQs ? `/providers?${canonicalQs}` : "/providers");
@@ -51879,6 +52097,7 @@ function ProvidersPage() {
       return;
     }
     hasNavigatedRef.current = true;
+    const controller = new AbortController();
     let isMounted = true;
     setIsLoading(true);
     setFetchError("");
@@ -51890,9 +52109,10 @@ function ProvidersPage() {
       search: serviceParam,
       page: pageParam,
       limit: 12,
-      sort: sortParam
+      sort: sortParam,
+      signal: controller.signal
     }).then((res) => {
-      if (!isMounted) return;
+      if (!isMounted || controller.signal.aborted) return;
       const rows = res.data || [];
       const pages = res.totalPages || 1;
       setProvidersList(rows);
@@ -51905,7 +52125,7 @@ function ProvidersPage() {
       }
       setIsLoading(false);
     }).catch((err) => {
-      if (!isMounted) return;
+      if (!isMounted || (err == null ? void 0 : err.name) === "AbortError" || controller.signal.aborted) return;
       setProvidersList([]);
       setTotalCount(0);
       setTotalPages(1);
@@ -51918,6 +52138,7 @@ function ProvidersPage() {
     });
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [searchParams, currentRouteKey, ssr, ssrPage]);
   const buildProvidersHref = ({
@@ -52299,56 +52520,21 @@ function ProvidersPage() {
         )
       ] }) : providersList.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8", children: providersList.map((provider) => /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderCard, { provider }, provider._id || provider.id || provider.slug)) }),
-        totalPages > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { "aria-label": "Provider Directory Pagination", className: "mt-10 flex items-center justify-center gap-3", children: [
-          currentPage > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            distExports.Link,
-            {
-              to: buildProvidersHref({ page: currentPage - 1 }),
-              className: "btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronLeft, { className: "w-4 h-4" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Previous" })
-              ]
-            }
-          ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "span",
-            {
-              className: "btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1 opacity-40",
-              "aria-disabled": "true",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronLeft, { className: "w-4 h-4" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Previous" })
-              ]
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-xs font-semibold text-primary px-2", children: [
-            "Page ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Pagination,
+          {
             currentPage,
-            " of ",
-            totalPages
-          ] }),
-          currentPage < totalPages ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            distExports.Link,
-            {
-              to: buildProvidersHref({ page: currentPage + 1 }),
-              className: "btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Next" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { className: "w-4 h-4" })
-              ]
-            }
-          ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "span",
-            {
-              className: "btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1 opacity-40",
-              "aria-disabled": "true",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Next" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { className: "w-4 h-4" })
-              ]
-            }
-          )
-        ] })
+            totalPages,
+            totalRecords: totalCount,
+            limit: 12,
+            itemLabel: "providers",
+            buildHref: (p) => buildProvidersHref({ page: p }),
+            isLoading,
+            ariaLabel: "Provider Directory Pagination",
+            variant: "public",
+            className: "mt-8"
+          }
+        )
       ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-2xl border border-border/80 p-8 sm:p-10 text-center max-w-2xl mx-auto shadow-xs", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SlidersHorizontal, { className: "w-10 h-10 text-text-muted mx-auto mb-3", "aria-hidden": "true" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-lg font-bold text-primary mb-2", children: "No Matching Providers Found" }),
@@ -52495,6 +52681,7 @@ function ProviderProfilePage() {
       EmptyState,
       {
         icon: CircleExclamationPoint,
+        headingAs: "h1",
         title: "Unable to Load Provider Profile Right Now",
         description: "Our directory service is taking longer than expected to respond. Please retry or browse other verified providers.",
         actionLabel: "View All Providers",
@@ -52519,6 +52706,7 @@ function ProviderProfilePage() {
       EmptyState,
       {
         icon: UserX,
+        headingAs: "h1",
         title: "Provider Profile Not Found",
         description: `We couldn't find a service provider matching profile slug "${slug}".`,
         actionLabel: "View All Providers",
@@ -52825,7 +53013,8 @@ function GetQuotePage() {
   usePageMeta({
     title: "Get a Service Quote — Dealsathi Verified Matching",
     description: "Submit your service requirements across Home, Events, Business, Digital, or Education on Dealsathi. Verified matching with transparent privacy controls.",
-    canonical: "https://dealsathi.in/get-quote"
+    canonical: buildCanonical("/get-quote"),
+    jsonLd: buildBreadcrumbSchema([{ name: "Get a Quote", path: "/get-quote" }])
   });
   reactExports.useEffect(() => {
     if (formData.service && !formData.category) {
@@ -53763,7 +53952,8 @@ function BecomePartnerPage() {
   usePageMeta({
     title: "Become a Partner — Provider Onboarding & Google Sign-In — Dealsathi",
     description: "Sign in with Google to onboard your business on Dealsathi. Manage your service packages, listings, and customer enquiries from a unified Provider Dashboard.",
-    canonical: "https://dealsathi.in/become-a-partner"
+    canonical: buildCanonical("/become-a-partner"),
+    jsonLd: buildBreadcrumbSchema([{ name: "Become a Partner", path: "/become-a-partner" }])
   });
   reactExports.useEffect(() => {
     if (!authLoading && isAuthenticated && onboardingCompleted && provider) {
@@ -53965,8 +54155,7 @@ function BecomePartnerPage() {
     (s) => s && s.isActive !== false
   );
   const breadcrumbItems = [
-    { label: "Home", href: "/" },
-    { label: "Become a Partner", href: null }
+    { label: "Become a Partner" }
   ];
   if (authLoading) {
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-h-[70vh] flex flex-col items-center justify-center bg-background", children: [
@@ -54781,6 +54970,7 @@ function BecomePartnerPage() {
     ) })
   ] });
 }
+const BLOG_PAGE_SIZE = 10;
 function BlogListPage() {
   var _a;
   const [searchParams, setSearchParams] = distExports.useSearchParams();
@@ -54800,7 +54990,7 @@ function BlogListPage() {
     () => ssrMatched ? ssrPage.categories || [] : []
   );
   const [pagination, setPagination] = reactExports.useState(
-    () => ssrMatched ? ssrPage.pagination || { page: currentPage, limit: 9, total: 0, pages: 1 } : { page: currentPage, limit: 9, total: 0, pages: 1 }
+    () => ssrMatched ? ssrPage.pagination || { page: currentPage, limit: BLOG_PAGE_SIZE, total: 0, pages: 1 } : { page: currentPage, limit: BLOG_PAGE_SIZE, total: 0, pages: 1 }
   );
   const [isLoading, setIsLoading] = reactExports.useState(() => !ssrMatched);
   const [isNotFound, setIsNotFound] = reactExports.useState(
@@ -54851,20 +55041,27 @@ function BlogListPage() {
       return;
     }
     hasNavigatedRef.current = true;
+    const controller = new AbortController();
     let isMounted = true;
     setIsLoading(true);
     setError(null);
     setIsNotFound(false);
     blogService.getBlogs({
       page: currentPage,
-      limit: 9,
+      limit: BLOG_PAGE_SIZE,
       category: currentCategory,
-      search: currentSearch
+      search: currentSearch,
+      signal: controller.signal
     }).then((res) => {
-      if (!isMounted) return;
+      if (!isMounted || controller.signal.aborted) return;
       if (res.success && res.data) {
         const nextBlogs = res.data.blogs || [];
-        const nextPagination = res.data.pagination || { page: currentPage, limit: 9, total: 0, pages: 1 };
+        const nextPagination = res.data.pagination || {
+          page: currentPage,
+          limit: BLOG_PAGE_SIZE,
+          total: 0,
+          pages: 1
+        };
         setArticles(nextBlogs);
         setPagination(nextPagination);
         if (currentPage > 1 && nextPagination.pages > 0 && currentPage > nextPagination.pages) {
@@ -54874,14 +55071,15 @@ function BlogListPage() {
         setError("Failed to load editorial articles.");
       }
     }).catch((err) => {
-      if (!isMounted) return;
+      if (!isMounted || (err == null ? void 0 : err.name) === "AbortError" || controller.signal.aborted) return;
       console.error("Blog listing error:", err);
       setError("Unable to reach the editorial service. Please try again shortly.");
     }).finally(() => {
-      if (isMounted) setIsLoading(false);
+      if (isMounted && !controller.signal.aborted) setIsLoading(false);
     });
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [currentCategory, currentSearch, currentPage, currentRouteKey, ssr, ssrPage]);
   const buildPageHref = (targetPage) => {
@@ -54900,7 +55098,7 @@ function BlogListPage() {
     } else {
       params.delete("search");
     }
-    params.set("page", "1");
+    params.delete("page");
     setSearchParams(params);
   };
   const handleCategoryClick = (cat) => {
@@ -54910,7 +55108,7 @@ function BlogListPage() {
     } else {
       params.set("category", cat);
     }
-    params.set("page", "1");
+    params.delete("page");
     setSearchParams(params);
   };
   const handleClearFilters = () => {
@@ -55130,46 +55328,20 @@ function BlogListPage() {
             article.slug
           );
         }) }),
-        pagination.pages > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("nav", { "aria-label": "Blog Pagination", className: "flex items-center justify-center gap-2 pt-8", children: [
-          currentPage > 1 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-            distExports.Link,
-            {
-              to: buildPageHref(currentPage - 1),
-              className: "btn-ghost p-2 text-xs border border-border rounded-lg inline-flex items-center",
-              "aria-label": "Previous page",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronLeft, { className: "w-4 h-4" })
-            }
-          ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "span",
-            {
-              className: "btn-ghost p-2 text-xs border border-border rounded-lg opacity-40 inline-flex items-center",
-              "aria-disabled": "true",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronLeft, { className: "w-4 h-4" })
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-xs font-semibold text-primary px-3", children: [
-            "Page ",
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          Pagination,
+          {
             currentPage,
-            " of ",
-            pagination.pages
-          ] }),
-          currentPage < pagination.pages ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-            distExports.Link,
-            {
-              to: buildPageHref(currentPage + 1),
-              className: "btn-ghost p-2 text-xs border border-border rounded-lg inline-flex items-center",
-              "aria-label": "Next page",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { className: "w-4 h-4" })
-            }
-          ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "span",
-            {
-              className: "btn-ghost p-2 text-xs border border-border rounded-lg opacity-40 inline-flex items-center",
-              "aria-disabled": "true",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(ChevronRight, { className: "w-4 h-4" })
-            }
-          )
-        ] })
+            totalPages: pagination.pages ?? pagination.totalPages ?? 1,
+            totalRecords: pagination.totalRecords ?? pagination.total ?? 0,
+            limit: pagination.limit || BLOG_PAGE_SIZE,
+            itemLabel: "articles",
+            buildHref: buildPageHref,
+            isLoading,
+            ariaLabel: "Blog Pagination",
+            variant: "public"
+          }
+        )
       ] })
     ] })
   ] });
@@ -55432,10 +55604,21 @@ function renderMarkdownContent(rawMarkdown) {
   }
   return elements;
 }
+function matchCanonicalCategory(categories2, rawCategoryName) {
+  const clean = String(rawCategoryName || "").trim().toLowerCase();
+  if (!clean || !Array.isArray(categories2)) return null;
+  const cleanRoot = clean.replace(/\s+services$/i, "").trim();
+  return categories2.find((cat) => {
+    const catName = String((cat == null ? void 0 : cat.name) || "").trim().toLowerCase();
+    const catRoot = catName.replace(/\s+services$/i, "").trim();
+    return catName === clean || catRoot === cleanRoot;
+  }) || null;
+}
 function BlogDetailPage() {
   var _a, _b, _c, _d;
   const { slug } = distExports.useParams();
   const normalizedSlug = String(slug || "").toLowerCase();
+  const { categories: categories2 } = useCategories();
   const { page: ssrPage, isMatched: ssrMatched } = usePageSsr(
     "blog_detail",
     (_data, page) => String(page.slug || "").toLowerCase() === normalizedSlug
@@ -55456,13 +55639,20 @@ function BlogDetailPage() {
   const notFound = status === "not_found";
   const hasLoadError = status === "error";
   const normalizeBrandText = (str) => str ? String(str).replace(/\bKONNEVIA\b/gi, "Dealsathi") : str;
+  const matchedCategory = article ? matchCanonicalCategory(categories2, article.category) : null;
   const articleCanonical = article ? `https://dealsathi.in/blog/${article.slug}` : null;
   const resolvedArticleImage = resolveAbsoluteImageUrl(article == null ? void 0 : article.coverImage);
+  const articleHeadline = article ? normalizeBrandText(article.title) : "";
+  const breadcrumbSchemaItems = article ? [
+    { name: "Blog & Guides", path: "/blog" },
+    ...matchedCategory ? [{ name: matchedCategory.name, path: `/categories/${matchedCategory.slug}` }] : [],
+    { name: articleHeadline, path: `/blog/${article.slug}` }
+  ] : [];
   const articleJsonLd = article ? [
     {
       "@context": "https://schema.org",
       "@type": "Article",
-      headline: normalizeBrandText(article.metaTitle || article.title),
+      headline: articleHeadline,
       description: normalizeBrandText(article.metaDescription || article.excerpt),
       image: resolvedArticleImage,
       datePublished: article.publishedAt ? new Date(article.publishedAt).toISOString() : void 0,
@@ -55488,10 +55678,7 @@ function BlogDetailPage() {
       articleSection: article.category,
       keywords: Array.isArray(article.tags) ? article.tags.join(", ") : void 0
     },
-    buildBreadcrumbSchema([
-      { name: "Blog & Guides", path: "/blog" },
-      { name: article.title, path: `/blog/${article.slug}` }
-    ])
+    buildBreadcrumbSchema(breadcrumbSchemaItems)
   ] : null;
   usePageMeta({
     title: article ? normalizeBrandText(article.metaTitle || article.title) : notFound ? "Article Not Found" : hasLoadError ? "Editorial Guide Temporarily Unavailable" : "Editorial Guide",
@@ -55554,6 +55741,7 @@ function BlogDetailPage() {
       EmptyState,
       {
         icon: CircleExclamationPoint,
+        headingAs: "h1",
         title: "Unable to Load Article Right Now",
         description: "Our editorial service is taking longer than expected to respond. Please retry or browse the guide archive.",
         actionLabel: "Browse All Guides",
@@ -55578,6 +55766,7 @@ function BlogDetailPage() {
       EmptyState,
       {
         icon: FileQuestionMark,
+        headingAs: "h1",
         title: "Article Not Found",
         description: `We couldn't locate an editorial article matching "${slug}". It may have been archived or moved.`,
         actionLabel: "Browse All Guides",
@@ -55587,17 +55776,21 @@ function BlogDetailPage() {
   }
   const linkedService = article.relatedServiceSlug ? getServiceBySlug(article.relatedServiceSlug) : null;
   const renderFormattedContent = (rawText) => renderMarkdownContent(rawText);
+  const publishedDateObj = article.publishedAt ? new Date(article.publishedAt) : null;
+  const publishedIso = publishedDateObj && !Number.isNaN(publishedDateObj.getTime()) ? publishedDateObj.toISOString() : null;
+  const publishedDisplay = publishedDateObj && !Number.isNaN(publishedDateObj.getTime()) ? publishedDateObj.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC"
+  }) : null;
+  const visibleBreadcrumbs = [
+    { label: "Blog & Guides", href: "/blog" },
+    ...matchedCategory ? [{ label: matchedCategory.name, href: `/categories/${matchedCategory.slug}` }] : [],
+    { label: articleHeadline }
+  ];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-background min-h-screen", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white border-b border-border/80", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "container-max py-3 px-4 sm:px-6 lg:px-8", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      Breadcrumb,
-      {
-        items: [
-          { label: "Blog & Guides", href: "/blog" },
-          { label: article.category, href: `/blog?category=${encodeURIComponent(article.category)}` },
-          { label: article.title }
-        ]
-      }
-    ) }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white border-b border-border/80", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "container-max py-3 px-4 sm:px-6 lg:px-8", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Breadcrumb, { items: visibleBreadcrumbs }) }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "container-max py-10 sm:py-14 px-4 sm:px-6 lg:px-8", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-1 lg:grid-cols-12 gap-10", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "lg:col-span-8 bg-white p-6 sm:p-10 rounded-2xl border border-border/80 shadow-xs", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mb-6", children: [
@@ -55615,7 +55808,11 @@ function BlogDetailPage() {
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px]", children: ((_d = article.author) == null ? void 0 : _d.role) || "Domain Contributor" })
               ] })
             ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-4", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-4", children: [
+              publishedIso && publishedDisplay && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-1", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Calendar, { className: "w-3.5 h-3.5 text-accent", "aria-hidden": "true" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: publishedIso, children: publishedDisplay })
+              ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "flex items-center gap-1", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(Clock, { className: "w-3.5 h-3.5 text-accent" }),
                 article.readingTimeMinutes || 5,
@@ -55653,7 +55850,7 @@ function BlogDetailPage() {
         ] })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { className: "lg:col-span-4 space-y-8", children: [
-        linkedService && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-slate-50 border border-border/80 rounded-2xl p-6 shadow-xs", children: [
+        linkedService ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-slate-50 border border-border/80 rounded-2xl p-6 shadow-xs", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs font-bold uppercase tracking-wider text-accent mb-1.5 block", children: "Hire Related Experts" }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("h3", { className: "text-lg font-bold text-primary mb-2", children: [
             "Need ",
@@ -55681,6 +55878,17 @@ function BlogDetailPage() {
                 ]
               }
             ),
+            matchedCategory && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              distExports.Link,
+              {
+                to: `/categories/${matchedCategory.slug}`,
+                className: "block w-full py-2 px-4 text-xs font-semibold text-primary hover:text-accent text-center transition-colors",
+                children: [
+                  "Explore ",
+                  matchedCategory.name
+                ]
+              }
+            ),
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               distExports.Link,
               {
@@ -55690,7 +55898,47 @@ function BlogDetailPage() {
               }
             )
           ] })
-        ] }),
+        ] }) : matchedCategory ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-slate-50 border border-border/80 rounded-2xl p-6 shadow-xs", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs font-bold uppercase tracking-wider text-accent mb-1.5 block", children: "Explore Vertical" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-lg font-bold text-primary mb-2", children: matchedCategory.name }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs text-text-muted leading-relaxed mb-4", children: [
+            "Explore verified service specialists or request a tailored project quote under ",
+            matchedCategory.name,
+            "."
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              distExports.Link,
+              {
+                to: `/categories/${matchedCategory.slug}`,
+                className: "btn-secondary w-full py-2 px-4 text-xs font-semibold flex items-center justify-center gap-1 text-center",
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                    "Explore ",
+                    matchedCategory.name
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowRight, { className: "w-3.5 h-3.5" })
+                ]
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              distExports.Link,
+              {
+                to: `/providers?category=${encodeURIComponent(matchedCategory.slug)}`,
+                className: "block w-full py-2 px-4 text-xs font-semibold text-primary hover:text-accent text-center transition-colors",
+                children: "Browse Verified Providers"
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              distExports.Link,
+              {
+                to: `/get-quote?category=${encodeURIComponent(matchedCategory.slug)}`,
+                className: "btn-primary w-full py-2 px-4 text-xs font-semibold flex items-center justify-center gap-1 text-center shadow-xs",
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Request Free Quotes" })
+              }
+            )
+          ] })
+        ] }) : null,
         article.relatedArticles && article.relatedArticles.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white border border-border/80 rounded-2xl p-6 shadow-xs", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("h3", { className: "text-sm font-bold uppercase tracking-wider text-primary mb-4 flex items-center gap-1.5", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(BookOpen, { className: "w-4 h-4 text-accent" }),
@@ -55766,7 +56014,8 @@ function AboutPage() {
   usePageMeta({
     title: "About Dealsathi — Pan-India Service Discovery & Quality Facilitation",
     description: "Learn about Dealsathi’s manual-first marketplace model, structured service categories, and our mission to bring transparency to professional contracting across India.",
-    canonical: "https://dealsathi.in/about"
+    canonical: buildCanonical("/about"),
+    jsonLd: buildBreadcrumbSchema([{ name: "About Us", path: "/about" }])
   });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-background min-h-screen", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white border-b border-border/80", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "container-max py-3 px-4 sm:px-6 lg:px-8", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Breadcrumb, { items: [{ label: "About Us" }] }) }) }),
@@ -55936,7 +56185,8 @@ function ContactPage() {
   usePageMeta({
     title: "Contact Us — Dealsathi Communication & Support Desk",
     description: "Get in touch with the Dealsathi marketplace team for customer enquiries, partner verification assistance, and general platform support.",
-    canonical: "https://dealsathi.in/contact"
+    canonical: buildCanonical("/contact"),
+    jsonLd: buildBreadcrumbSchema([{ name: "Contact Us", path: "/contact" }])
   });
   const [formData, setFormData] = reactExports.useState({
     name: "",
@@ -56274,7 +56524,8 @@ function PrivacyPolicyPage() {
   usePageMeta({
     title: "Privacy Policy — Dealsathi Data Governance & Protection Protocols",
     description: "Read the Dealsathi Privacy Policy detailing our information collection practices, customer consent management, vetted provider data sharing, and DPDP governance.",
-    canonical: "https://dealsathi.in/privacy-policy"
+    canonical: buildCanonical("/privacy-policy"),
+    jsonLd: buildBreadcrumbSchema([{ name: "Privacy Policy", path: "/privacy-policy" }])
   });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-background min-h-screen", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white border-b border-border/80", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "container-max py-3 px-4 sm:px-6 lg:px-8", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Breadcrumb, { items: [{ label: "Privacy Policy" }] }) }) }),
@@ -56425,7 +56676,8 @@ function TermsPage() {
   usePageMeta({
     title: "Terms & Conditions — Dealsathi Marketplace Agreement",
     description: "Read the Terms & Conditions governing use of the Dealsathi marketplace, facilitator role, provider standards, and commercial limitations.",
-    canonical: "https://dealsathi.in/terms"
+    canonical: buildCanonical("/terms"),
+    jsonLd: buildBreadcrumbSchema([{ name: "Terms & Conditions", path: "/terms" }])
   });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-background min-h-screen", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white border-b border-border/80", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "container-max py-3 px-4 sm:px-6 lg:px-8", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Breadcrumb, { items: [{ label: "Terms & Conditions" }] }) }) }),
@@ -56707,7 +56959,7 @@ function AppRoutes() {
 function App({ ssrData = null }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(SsrDataProvider, { value: ssrData, children: /* @__PURE__ */ jsxRuntimeExports.jsx(AuthProvider, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderAuthProvider, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(AppRoutes, {}) }) }) });
 }
-const SSR_BUILD_ID = "898d5b3283d4946e";
+const SSR_BUILD_ID = "ed4094ba738fc6a6";
 function renderSsrRoute(routeUrl, ssrData = null) {
   const seoCollector = { meta: null };
   const helmetContext = {};
@@ -57509,13 +57761,13 @@ const adminDeletionService = {
     data: { confirmPermanent: true, confirmBusinessName }
   }),
   // Provider Services & Packages
-  getServices: (params = {}) => {
+  getServices: (params = {}, options = {}) => {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
       if (v !== void 0 && v !== null && v !== "" && v !== "all") qs.set(k, String(v));
     });
     const str = qs.toString();
-    return api.get(`/admin/services${str ? `?${str}` : ""}`);
+    return api.get(`/admin/services${str ? `?${str}` : ""}`, options);
   },
   updateServiceApproval: (id, payload) => api.patch(`/admin/services/${encodeURIComponent(id)}/approval`, payload),
   updateServiceStatus: (id, payload) => api.patch(`/admin/services/${encodeURIComponent(id)}/status`, payload),
@@ -57545,15 +57797,25 @@ const STATUS_OPTIONS = [
   { value: "rejected", label: "Rejected" },
   { value: "deleted", label: "Trash / Deleted" }
 ];
+const ADMIN_ENQUIRIES_PAGE_SIZE = 15;
 function AdminEnquiriesPage() {
   var _a;
   const { admin } = useAuth();
   const isSuperAdmin = (admin == null ? void 0 : admin.role) === "SUPER_ADMIN";
+  const [searchParams, setSearchParams] = distExports.useSearchParams();
+  const statusFilter = searchParams.get("status") || "all";
+  const urlSearch = searchParams.get("search") || "";
+  const currentPage = Math.max(1, parseInt(searchParams.get("page"), 10) || 1);
   const [enquiries, setEnquiries] = reactExports.useState([]);
+  const [pagination, setPagination] = reactExports.useState({
+    currentPage: 1,
+    limit: ADMIN_ENQUIRIES_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0
+  });
   const [isLoading, setIsLoading] = reactExports.useState(true);
   const [error, setError] = reactExports.useState("");
-  const [statusFilter, setStatusFilter] = reactExports.useState("all");
-  const [searchQuery, setSearchQuery] = reactExports.useState("");
+  const [searchQuery, setSearchQuery] = reactExports.useState(urlSearch);
   const [selectedEnquiry, setSelectedEnquiry] = reactExports.useState(null);
   const [newStatus, setNewStatus] = reactExports.useState("");
   const [isUpdatingStatus, setIsUpdatingStatus] = reactExports.useState(false);
@@ -57562,29 +57824,89 @@ function AdminEnquiriesPage() {
   const [isDeleting, setIsDeleting] = reactExports.useState(false);
   const [deleteError, setDeleteError] = reactExports.useState("");
   const [busyId, setBusyId] = reactExports.useState(null);
-  const fetchEnquiries = () => {
+  const abortControllerRef = reactExports.useRef(null);
+  const fetchEnquiries = reactExports.useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsLoading(true);
+    setError("");
     const params = new URLSearchParams();
     if (statusFilter !== "all") params.append("status", statusFilter);
-    if (searchQuery.trim()) params.append("search", searchQuery.trim());
-    api.get(`/admin/enquiries?${params.toString()}`).then((res) => {
+    if (urlSearch.trim()) params.append("search", urlSearch.trim());
+    params.append("page", String(currentPage));
+    params.append("limit", String(ADMIN_ENQUIRIES_PAGE_SIZE));
+    api.get(`/admin/enquiries?${params.toString()}`, { signal: controller.signal }).then((res) => {
+      if (controller.signal.aborted) return;
       if (res.success && Array.isArray(res.data)) {
+        const meta = res.pagination || {
+          currentPage,
+          limit: ADMIN_ENQUIRIES_PAGE_SIZE,
+          totalRecords: res.data.length,
+          totalPages: res.data.length > 0 ? 1 : 0
+        };
+        if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+          const next = new URLSearchParams(searchParams);
+          next.set("page", String(meta.totalPages));
+          setSearchParams(next, { replace: true });
+          return;
+        }
+        if (meta.totalPages === 0 && currentPage > 1) {
+          const next = new URLSearchParams(searchParams);
+          next.delete("page");
+          setSearchParams(next, { replace: true });
+          return;
+        }
         setEnquiries(res.data);
+        setPagination(meta);
       } else {
         setEnquiries([]);
       }
     }).catch((err) => {
+      if ((err == null ? void 0 : err.name) === "AbortError" || controller.signal.aborted) return;
       setError(err.message || "Error loading enquiries");
     }).finally(() => {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     });
-  };
+  }, [statusFilter, urlSearch, currentPage, searchParams, setSearchParams]);
   reactExports.useEffect(() => {
+    setSearchQuery(urlSearch);
     fetchEnquiries();
-  }, [statusFilter]);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [statusFilter, urlSearch, currentPage]);
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchEnquiries();
+    const next = new URLSearchParams(searchParams);
+    if (searchQuery.trim()) {
+      next.set("search", searchQuery.trim());
+    } else {
+      next.delete("search");
+    }
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const handleStatusFilterChange = (val) => {
+    const next = new URLSearchParams(searchParams);
+    if (val === "all") {
+      next.delete("status");
+    } else {
+      next.set("status", val);
+    }
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete("page");
+    } else {
+      next.set("page", String(targetPage));
+    }
+    setSearchParams(next);
   };
   const handleStatusUpdate = async () => {
     if (!selectedEnquiry || !newStatus) return;
@@ -57711,7 +58033,7 @@ function AdminEnquiriesPage() {
               "select",
               {
                 value: statusFilter,
-                onChange: (e) => setStatusFilter(e.target.value),
+                onChange: (e) => handleStatusFilterChange(e.target.value),
                 className: "w-full sm:w-auto text-xs py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6A03] font-medium",
                 children: STATUS_OPTIONS.map((opt) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: opt.value, children: opt.label }, opt.value))
               }
@@ -57726,114 +58048,131 @@ function AdminEnquiriesPage() {
           /* @__PURE__ */ jsxRuntimeExports.jsx(CircleExclamationPoint, { className: "w-4 h-4 text-rose-600 shrink-0" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-16 text-center", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-8 h-8 border-3 border-[#FF6A03] border-t-transparent rounded-full animate-spin mx-auto mb-3" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Loading enquiries from database..." })
-        ] }) : enquiries.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-16 text-center text-slate-500 text-xs", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold text-slate-700", children: "No customer enquiries found" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-400 mt-0.5", children: "No matching records for current filters or search query." })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-bold", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Ref ID" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Customer" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Service Scope" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Location" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Status" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Date" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4 text-right", children: "Actions" })
-          ] }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: enquiries.map((enq) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/70 transition-colors", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-mono font-bold text-[#FF6A03]", children: enq.referenceId }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block", children: enq.name }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-400 text-[11px]", children: enq.phone })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-slate-800 block", children: enq.service || enq.category }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-400 text-[11px] truncate max-w-xs block", children: enq.requirements })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1 text-slate-700", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(MapPin, { className: "w-3 h-3 text-slate-400" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: enq.city })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: [
+          isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-16 text-center", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-8 h-8 border-3 border-[#FF6A03] border-t-transparent rounded-full animate-spin mx-auto mb-3" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Loading enquiries from database..." })
+          ] }) : enquiries.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-16 text-center text-slate-500 text-xs", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(FileText, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold text-slate-700", children: "No customer enquiries found" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-400 mt-0.5", children: "No matching records for current filters or search query." })
+          ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-bold", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Ref ID" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Customer" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Service Scope" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Location" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Status" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Date" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4 text-right", children: "Actions" })
             ] }) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "span",
-              {
-                className: `inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${getStatusBadge(
-                  enq.status
-                )}`,
-                children: enq.status
-              }
-            ) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-500 text-[11px]", children: new Date(enq.createdAt).toLocaleDateString() }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: enquiries.map((enq) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/70 transition-colors", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-mono font-bold text-[#FF6A03]", children: enq.referenceId }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block", children: enq.name }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-400 text-[11px]", children: enq.phone })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-semibold text-slate-800 block", children: enq.service || enq.category }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-400 text-[11px] truncate max-w-xs block", children: enq.requirements })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "inline-flex items-center gap-1 text-slate-700", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(MapPin, { className: "w-3 h-3 text-slate-400" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: enq.city })
+              ] }) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "span",
                 {
-                  type: "button",
-                  onClick: () => {
-                    setSelectedEnquiry(enq);
-                    setNewStatus(enq.status);
-                  },
-                  className: "py-1.5 px-3 rounded-lg bg-slate-100 hover:bg-[#FF6A03] hover:text-white text-slate-700 font-semibold transition-colors inline-flex items-center gap-1 text-[11px] cursor-pointer",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(Eye, { className: "w-3 h-3" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Inspect" })
-                  ]
+                  className: `inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${getStatusBadge(
+                    enq.status
+                  )}`,
+                  children: enq.status
                 }
-              ),
-              !enq.isDeleted ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "button",
-                  disabled: busyId === enq._id,
-                  onClick: () => {
-                    setDeleteError("");
-                    setDeleteTarget({ enquiry: enq, mode: "soft" });
-                  },
-                  className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50",
-                  title: `Move enquiry ${enq.referenceId} to trash`,
-                  "aria-label": `Delete enquiry ${enq.referenceId}`,
-                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
-                }
-              ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              ) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-500 text-[11px]", children: new Date(enq.createdAt).toLocaleDateString() }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs(
                   "button",
                   {
                     type: "button",
-                    disabled: busyId === enq._id,
-                    onClick: () => handleRestoreEnquiry(enq),
-                    className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                    title: `Restore ${enq.referenceId}`,
+                    onClick: () => {
+                      setSelectedEnquiry(enq);
+                      setNewStatus(enq.status);
+                    },
+                    className: "py-1.5 px-3 rounded-lg bg-slate-100 hover:bg-[#FF6A03] hover:text-white text-slate-700 font-semibold transition-colors inline-flex items-center gap-1 text-[11px] cursor-pointer",
                     children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(Eye, { className: "w-3 h-3" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Inspect" })
                     ]
                   }
                 ),
-                isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                !enq.isDeleted ? /* @__PURE__ */ jsxRuntimeExports.jsx(
                   "button",
                   {
                     type: "button",
                     disabled: busyId === enq._id,
                     onClick: () => {
                       setDeleteError("");
-                      setDeleteTarget({ enquiry: enq, mode: "permanent" });
+                      setDeleteTarget({ enquiry: enq, mode: "soft" });
                     },
-                    className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                    title: `Permanently delete ${enq.referenceId}`,
-                    "aria-label": `Permanently delete enquiry ${enq.referenceId}`,
-                    children: [
-                      /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
-                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
-                    ]
+                    className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50",
+                    title: `Move enquiry ${enq.referenceId} to trash`,
+                    "aria-label": `Delete enquiry ${enq.referenceId}`,
+                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
                   }
-                )
-              ] })
-            ] }) })
-          ] }, enq._id)) })
-        ] }) }) }),
+                ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: busyId === enq._id,
+                      onClick: () => handleRestoreEnquiry(enq),
+                      className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                      title: `Restore ${enq.referenceId}`,
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
+                      ]
+                    }
+                  ),
+                  isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: busyId === enq._id,
+                      onClick: () => {
+                        setDeleteError("");
+                        setDeleteTarget({ enquiry: enq, mode: "permanent" });
+                      },
+                      className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                      title: `Permanently delete ${enq.referenceId}`,
+                      "aria-label": `Permanently delete enquiry ${enq.referenceId}`,
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
+                      ]
+                    }
+                  )
+                ] })
+              ] }) })
+            ] }, enq._id)) })
+          ] }) }),
+          !isLoading && !error && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            Pagination,
+            {
+              currentPage,
+              totalPages: pagination.totalPages,
+              totalRecords: pagination.totalRecords,
+              limit: pagination.limit || ADMIN_ENQUIRIES_PAGE_SIZE,
+              itemLabel: "enquiries",
+              onPageChange: handlePageChange,
+              isLoading,
+              ariaLabel: "Admin Enquiries Pagination",
+              variant: "admin",
+              showSinglePageSummary: true
+            }
+          )
+        ] }),
         selectedEnquiry && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl overflow-y-auto max-h-[90vh]", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center justify-between pb-4 border-b border-slate-200 mb-6", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
@@ -58013,14 +58352,23 @@ const AdminEnquiriesPage$1 = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Objec
   __proto__: null,
   default: AdminEnquiriesPage
 }, Symbol.toStringTag, { value: "Module" }));
+const ADMIN_APPLICATIONS_PAGE_SIZE = 15;
 function AdminApplicationsPage() {
   var _a;
   const { token, admin } = useAuth();
   const isSuperAdmin = (admin == null ? void 0 : admin.role) === "SUPER_ADMIN";
   const [searchParams, setSearchParams] = distExports.useSearchParams();
   const currentStatus = searchParams.get("status") || "pending";
-  const [search, setSearch] = reactExports.useState(searchParams.get("search") || "");
+  const urlSearch = searchParams.get("search") || "";
+  const currentPage = Math.max(1, parseInt(searchParams.get("page"), 10) || 1);
+  const [search, setSearch] = reactExports.useState(urlSearch);
   const [applications, setApplications] = reactExports.useState([]);
+  const [pagination, setPagination] = reactExports.useState({
+    currentPage: 1,
+    limit: ADMIN_APPLICATIONS_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0
+  });
   const [isLoading, setIsLoading] = reactExports.useState(true);
   const [error, setError] = reactExports.useState("");
   const [successMsg, setSuccessMsg] = reactExports.useState("");
@@ -58028,34 +58376,88 @@ function AdminApplicationsPage() {
   const [isDeleting, setIsDeleting] = reactExports.useState(false);
   const [deleteError, setDeleteError] = reactExports.useState("");
   const [busyId, setBusyId] = reactExports.useState(null);
-  const fetchApplications = () => {
+  const abortControllerRef = reactExports.useRef(null);
+  const fetchApplications = reactExports.useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsLoading(true);
+    setError("");
     const query = new URLSearchParams();
     query.set("status", currentStatus);
-    if (search) query.set("search", search);
+    if (urlSearch) query.set("search", urlSearch);
+    query.set("page", String(currentPage));
+    query.set("limit", String(ADMIN_APPLICATIONS_PAGE_SIZE));
     api.get(`/admin/applications?${query.toString()}`, {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal
     }).then((res) => {
-      if (res.success && res.data) {
+      if (controller.signal.aborted) return;
+      if (res.success && Array.isArray(res.data)) {
+        const meta = res.pagination || {
+          currentPage,
+          limit: ADMIN_APPLICATIONS_PAGE_SIZE,
+          totalRecords: res.data.length,
+          totalPages: res.data.length > 0 ? 1 : 0
+        };
+        if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+          const next = new URLSearchParams(searchParams);
+          next.set("page", String(meta.totalPages));
+          setSearchParams(next, { replace: true });
+          return;
+        }
+        if (meta.totalPages === 0 && currentPage > 1) {
+          const next = new URLSearchParams(searchParams);
+          next.delete("page");
+          setSearchParams(next, { replace: true });
+          return;
+        }
         setApplications(res.data);
+        setPagination(meta);
       } else {
         setError("Failed to fetch applications");
       }
     }).catch((err) => {
+      if ((err == null ? void 0 : err.name) === "AbortError" || controller.signal.aborted) return;
       setError(err.message || "Error querying records");
     }).finally(() => {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     });
-  };
+  }, [currentStatus, urlSearch, currentPage, token, searchParams, setSearchParams]);
   reactExports.useEffect(() => {
+    setSearch(urlSearch);
     fetchApplications();
-  }, [currentStatus, token]);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [currentStatus, urlSearch, currentPage, token]);
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchApplications();
+    const next = new URLSearchParams(searchParams);
+    if (search.trim()) {
+      next.set("search", search.trim());
+    } else {
+      next.delete("search");
+    }
+    next.delete("page");
+    setSearchParams(next);
   };
   const handleTabChange = (status) => {
-    setSearchParams({ status });
+    const next = new URLSearchParams(searchParams);
+    next.set("status", status);
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete("page");
+    } else {
+      next.set("page", String(targetPage));
+    }
+    setSearchParams(next);
   };
   const handleRestore = async (app) => {
     if (busyId === app._id) return;
@@ -58136,105 +58538,122 @@ function AdminApplicationsPage() {
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: successMsg })
     ] }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs", children: error }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-20 flex flex-col items-center justify-center", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-7 h-7 border-3 border-teal-500 border-t-transparent rounded-full animate-spin mb-2" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Querying partner applications..." })
-    ] }) : applications.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-16 text-center", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-bold text-slate-700", children: "No Applications Found" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-400 max-w-sm mx-auto mt-1", children: "There are no partner applications matching the selected status or query." })
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Business / Trade Name" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Category" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "City" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Contact Person" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Reference ID" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Status" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4 text-right", children: "Action" })
-      ] }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: applications.map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/80 transition-colors", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block", children: app.businessName }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-slate-500 truncate block max-w-xs", children: app.email })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-medium text-slate-700", children: app.category }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-600", children: app.city }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-slate-900 block", children: app.contactPerson }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-slate-500", children: app.phone })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-mono text-[11px] text-slate-600", children: app.referenceId }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "span",
-          {
-            className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${app.status === "new" ? "bg-amber-50 text-amber-700 border border-amber-200" : app.status === "qualified" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-rose-50 text-rose-700 border border-rose-200"}`,
-            children: app.status === "new" ? "PENDING" : app.status.toUpperCase()
-          }
-        ) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            distExports.Link,
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: [
+      isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-20 flex flex-col items-center justify-center", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-7 h-7 border-3 border-teal-500 border-t-transparent rounded-full animate-spin mb-2" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Querying partner applications..." })
+      ] }) : applications.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-16 text-center", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Users, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-bold text-slate-700", children: "No Applications Found" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-400 max-w-sm mx-auto mt-1", children: "There are no partner applications matching the selected status or query." })
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Business / Trade Name" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Category" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "City" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Contact Person" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Reference ID" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Status" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4 text-right", children: "Action" })
+        ] }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: applications.map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/80 transition-colors", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block", children: app.businessName }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-slate-500 truncate block max-w-xs", children: app.email })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-medium text-slate-700", children: app.category }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-600", children: app.city }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-slate-900 block", children: app.contactPerson }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-slate-500", children: app.phone })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-mono text-[11px] text-slate-600", children: app.referenceId }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "span",
             {
-              to: `/admin/applications/${app._id}`,
-              className: "btn-secondary py-1 px-3 text-[11px] font-semibold inline-flex items-center gap-1",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Review" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowRight, { className: "w-3 h-3" })
-              ]
+              className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${app.status === "new" ? "bg-amber-50 text-amber-700 border border-amber-200" : app.status === "qualified" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-rose-50 text-rose-700 border border-rose-200"}`,
+              children: app.status === "new" ? "PENDING" : app.status.toUpperCase()
             }
-          ),
-          !app.isDeleted ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              type: "button",
-              disabled: busyId === app._id,
-              onClick: () => {
-                setDeleteError("");
-                setDeleteTarget({ application: app, mode: "soft" });
-              },
-              className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50",
-              title: `Move application ${app.referenceId} to trash`,
-              "aria-label": `Delete application ${app.businessName}`,
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
-            }
-          ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          ) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
+              distExports.Link,
               {
-                type: "button",
-                disabled: busyId === app._id,
-                onClick: () => handleRestore(app),
-                className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                title: `Restore ${app.businessName}`,
+                to: `/admin/applications/${app._id}`,
+                className: "btn-secondary py-1 px-3 text-[11px] font-semibold inline-flex items-center gap-1",
                 children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Review" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(ArrowRight, { className: "w-3 h-3" })
                 ]
               }
             ),
-            isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            !app.isDeleted ? /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
               {
                 type: "button",
                 disabled: busyId === app._id,
                 onClick: () => {
                   setDeleteError("");
-                  setDeleteTarget({ application: app, mode: "permanent" });
+                  setDeleteTarget({ application: app, mode: "soft" });
                 },
-                className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                title: `Permanently delete ${app.businessName}`,
-                "aria-label": `Permanently delete application ${app.businessName}`,
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
-                ]
+                className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50",
+                title: `Move application ${app.referenceId} to trash`,
+                "aria-label": `Delete application ${app.businessName}`,
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
               }
-            )
-          ] })
-        ] }) })
-      ] }, app._id)) })
-    ] }) }) }),
+            ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  disabled: busyId === app._id,
+                  onClick: () => handleRestore(app),
+                  className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                  title: `Restore ${app.businessName}`,
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
+                  ]
+                }
+              ),
+              isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  disabled: busyId === app._id,
+                  onClick: () => {
+                    setDeleteError("");
+                    setDeleteTarget({ application: app, mode: "permanent" });
+                  },
+                  className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                  title: `Permanently delete ${app.businessName}`,
+                  "aria-label": `Permanently delete application ${app.businessName}`,
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
+                  ]
+                }
+              )
+            ] })
+          ] }) })
+        ] }, app._id)) })
+      ] }) }),
+      !isLoading && !error && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        Pagination,
+        {
+          currentPage,
+          totalPages: pagination.totalPages,
+          totalRecords: pagination.totalRecords,
+          limit: pagination.limit || ADMIN_APPLICATIONS_PAGE_SIZE,
+          itemLabel: "applications",
+          onPageChange: handlePageChange,
+          isLoading,
+          ariaLabel: "Admin Applications Pagination",
+          variant: "admin",
+          showSinglePageSummary: true
+        }
+      )
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       DeleteConfirmationModal,
       {
@@ -58808,14 +59227,23 @@ const AdminApplicationDetailPage$1 = /* @__PURE__ */ Object.freeze(/* @__PURE__ 
   __proto__: null,
   default: AdminApplicationDetailPage
 }, Symbol.toStringTag, { value: "Module" }));
+const ADMIN_PROVIDERS_PAGE_SIZE = 15;
 function AdminProvidersPage() {
   var _a, _b, _c;
   const { token, admin } = useAuth();
   const isSuperAdmin = (admin == null ? void 0 : admin.role) === "SUPER_ADMIN";
   const [searchParams, setSearchParams] = distExports.useSearchParams();
   const publicationStatus = searchParams.get("publication") || "all";
-  const [search, setSearch] = reactExports.useState("");
+  const urlSearch = searchParams.get("search") || "";
+  const currentPage = Math.max(1, parseInt(searchParams.get("page"), 10) || 1);
+  const [search, setSearch] = reactExports.useState(urlSearch);
   const [providers2, setProviders] = reactExports.useState([]);
+  const [pagination, setPagination] = reactExports.useState({
+    currentPage: 1,
+    limit: ADMIN_PROVIDERS_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0
+  });
   const [isLoading, setIsLoading] = reactExports.useState(true);
   const [error, setError] = reactExports.useState("");
   const [successMsg, setSuccessMsg] = reactExports.useState("");
@@ -58823,31 +59251,88 @@ function AdminProvidersPage() {
   const [isDeleting, setIsDeleting] = reactExports.useState(false);
   const [deleteError, setDeleteError] = reactExports.useState("");
   const [busyId, setBusyId] = reactExports.useState(null);
-  const fetchProviders = () => {
+  const abortControllerRef = reactExports.useRef(null);
+  const fetchProviders = reactExports.useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsLoading(true);
+    setError("");
     const query = new URLSearchParams();
     if (publicationStatus !== "all") query.set("publicationStatus", publicationStatus);
-    if (search) query.set("search", search);
+    if (urlSearch) query.set("search", urlSearch);
+    query.set("page", String(currentPage));
+    query.set("limit", String(ADMIN_PROVIDERS_PAGE_SIZE));
     api.get(`/admin/providers?${query.toString()}`, {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal
     }).then((res) => {
-      if (res.success && res.data) {
+      if (controller.signal.aborted) return;
+      if (res.success && Array.isArray(res.data)) {
+        const meta = res.pagination || {
+          currentPage,
+          limit: ADMIN_PROVIDERS_PAGE_SIZE,
+          totalRecords: res.data.length,
+          totalPages: res.data.length > 0 ? 1 : 0
+        };
+        if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+          const next = new URLSearchParams(searchParams);
+          next.set("page", String(meta.totalPages));
+          setSearchParams(next, { replace: true });
+          return;
+        }
+        if (meta.totalPages === 0 && currentPage > 1) {
+          const next = new URLSearchParams(searchParams);
+          next.delete("page");
+          setSearchParams(next, { replace: true });
+          return;
+        }
         setProviders(res.data);
+        setPagination(meta);
       } else {
         setError("Failed to fetch providers");
       }
     }).catch((err) => {
+      if ((err == null ? void 0 : err.name) === "AbortError" || controller.signal.aborted) return;
       setError(err.message || "Error querying providers");
     }).finally(() => {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     });
-  };
+  }, [publicationStatus, urlSearch, currentPage, token, searchParams, setSearchParams]);
   reactExports.useEffect(() => {
+    setSearch(urlSearch);
     fetchProviders();
-  }, [publicationStatus, token]);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [publicationStatus, urlSearch, currentPage, token]);
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchProviders();
+    const next = new URLSearchParams(searchParams);
+    if (search.trim()) {
+      next.set("search", search.trim());
+    } else {
+      next.delete("search");
+    }
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const handlePublicationChange = (val) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("publication", val);
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete("page");
+    } else {
+      next.set("page", String(targetPage));
+    }
+    setSearchParams(next);
   };
   const openDeleteModal = async (provider, mode) => {
     var _a2;
@@ -58919,7 +59404,7 @@ function AdminProvidersPage() {
         "button",
         {
           type: "button",
-          onClick: () => setSearchParams({ publication: tab.value }),
+          onClick: () => handlePublicationChange(tab.value),
           className: `px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${publicationStatus === tab.value ? tab.value === "DELETED" ? "bg-rose-700 text-white" : "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`,
           children: tab.label
         },
@@ -58947,126 +59432,143 @@ function AdminProvidersPage() {
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: successMsg })
     ] }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs", children: error }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-20 flex flex-col items-center justify-center", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-7 h-7 border-3 border-teal-500 border-t-transparent rounded-full animate-spin mb-2" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Querying provider directory..." })
-    ] }) : providers2.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-16 text-center", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(BuildingComplex, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-bold text-slate-700", children: "No Providers Found" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-400 max-w-sm mx-auto mt-1", children: "Approve partner applications to generate verified provider profiles." })
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Business Name & Slug" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Category" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "City" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Public Phone" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Verification" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Publication" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4 text-right", children: "Actions" })
-      ] }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: providers2.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/80 transition-colors", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block", children: p.businessName }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono text-slate-500 block truncate max-w-xs", children: [
-            "/providers/",
-            p.slug
-          ] })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-medium text-slate-700", children: p.category }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-600", children: p.city }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: p.contactNumber ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono font-bold text-teal-700", children: p.contactNumber }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-400 italic text-[11px]", children: "Hidden / Not Set" }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "span",
-          {
-            className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${p.verificationStatus === "VERIFIED" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-rose-50 text-rose-700"}`,
-            children: p.verificationStatus
-          }
-        ) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "span",
-          {
-            className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${p.publicationStatus === "PUBLISHED" ? "bg-teal-50 text-teal-700 border border-teal-200" : p.publicationStatus === "DRAFT" ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-slate-100 text-slate-600"}`,
-            children: p.publicationStatus
-          }
-        ) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
-          !p.isDeleted && p.publicationStatus === "PUBLISHED" && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "a",
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: [
+      isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-20 flex flex-col items-center justify-center", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-7 h-7 border-3 border-teal-500 border-t-transparent rounded-full animate-spin mb-2" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Querying provider directory..." })
+      ] }) : providers2.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-16 text-center", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(BuildingComplex, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-bold text-slate-700", children: "No Providers Found" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-400 max-w-sm mx-auto mt-1", children: "Approve partner applications to generate verified provider profiles." })
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Business Name & Slug" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Category" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "City" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Public Phone" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Verification" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Publication" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4 text-right", children: "Actions" })
+        ] }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: providers2.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/80 transition-colors", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block", children: p.businessName }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono text-slate-500 block truncate max-w-xs", children: [
+              "/providers/",
+              p.slug
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-medium text-slate-700", children: p.category }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-600", children: p.city }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: p.contactNumber ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono font-bold text-teal-700", children: p.contactNumber }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-400 italic text-[11px]", children: "Hidden / Not Set" }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "span",
             {
-              href: `/providers/${p.slug}`,
-              target: "_blank",
-              rel: "noreferrer",
-              className: "text-slate-400 hover:text-slate-600 p-1 inline-block",
-              title: "View on Live Website",
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(ExternalLink, { className: "w-3.5 h-3.5" })
+              className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${p.verificationStatus === "VERIFIED" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-rose-50 text-rose-700"}`,
+              children: p.verificationStatus
             }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            distExports.Link,
+          ) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "span",
             {
-              to: `/admin/services?providerId=${p._id}`,
-              className: "p-1.5 rounded-lg text-slate-500 hover:text-[#012A7A] hover:bg-slate-100",
-              title: `Manage services for ${p.businessName}`,
-              "aria-label": `Services for ${p.businessName}`,
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(Package, { className: "w-3.5 h-3.5" })
+              className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${p.publicationStatus === "PUBLISHED" ? "bg-teal-50 text-teal-700 border border-teal-200" : p.publicationStatus === "DRAFT" ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-slate-100 text-slate-600"}`,
+              children: p.publicationStatus
             }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            distExports.Link,
-            {
-              to: `/admin/providers/${p._id}`,
-              className: "btn-secondary py-1 px-3 text-[11px] font-semibold inline-flex items-center gap-1",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(SquarePen, { className: "w-3 h-3" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Edit Profile" })
-              ]
-            }
-          ),
-          !p.isDeleted ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              type: "button",
-              disabled: busyId === p._id,
-              onClick: () => openDeleteModal(p, "soft"),
-              className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50",
-              title: `Move ${p.businessName} to trash`,
-              "aria-label": `Delete provider ${p.businessName}`,
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
-            }
-          ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
+          ) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
+            !p.isDeleted && p.publicationStatus === "PUBLISHED" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "a",
               {
-                type: "button",
-                disabled: busyId === p._id,
-                onClick: () => handleRestore(p),
-                className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                title: `Restore ${p.businessName}`,
+                href: `/providers/${p.slug}`,
+                target: "_blank",
+                rel: "noreferrer",
+                className: "text-slate-400 hover:text-slate-600 p-1 inline-block",
+                title: "View on Live Website",
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(ExternalLink, { className: "w-3.5 h-3.5" })
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              distExports.Link,
+              {
+                to: `/admin/services?providerId=${p._id}`,
+                className: "p-1.5 rounded-lg text-slate-500 hover:text-[#012A7A] hover:bg-slate-100",
+                title: `Manage services for ${p.businessName}`,
+                "aria-label": `Services for ${p.businessName}`,
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(Package, { className: "w-3.5 h-3.5" })
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              distExports.Link,
+              {
+                to: `/admin/providers/${p._id}`,
+                className: "btn-secondary py-1 px-3 text-[11px] font-semibold inline-flex items-center gap-1",
                 children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(SquarePen, { className: "w-3 h-3" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Edit Profile" })
                 ]
               }
             ),
-            isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            !p.isDeleted ? /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
               {
                 type: "button",
                 disabled: busyId === p._id,
-                onClick: () => openDeleteModal(p, "permanent"),
-                className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                title: `Permanently delete ${p.businessName}`,
-                "aria-label": `Permanently delete provider ${p.businessName}`,
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
-                ]
+                onClick: () => openDeleteModal(p, "soft"),
+                className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50",
+                title: `Move ${p.businessName} to trash`,
+                "aria-label": `Delete provider ${p.businessName}`,
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
               }
-            )
-          ] })
-        ] }) })
-      ] }, p._id)) })
-    ] }) }) }),
+            ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  disabled: busyId === p._id,
+                  onClick: () => handleRestore(p),
+                  className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                  title: `Restore ${p.businessName}`,
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
+                  ]
+                }
+              ),
+              isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "button",
+                {
+                  type: "button",
+                  disabled: busyId === p._id,
+                  onClick: () => openDeleteModal(p, "permanent"),
+                  className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                  title: `Permanently delete ${p.businessName}`,
+                  "aria-label": `Permanently delete provider ${p.businessName}`,
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
+                  ]
+                }
+              )
+            ] })
+          ] }) })
+        ] }, p._id)) })
+      ] }) }),
+      !isLoading && !error && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        Pagination,
+        {
+          currentPage,
+          totalPages: pagination.totalPages,
+          totalRecords: pagination.totalRecords,
+          limit: pagination.limit || ADMIN_PROVIDERS_PAGE_SIZE,
+          itemLabel: "providers",
+          onPageChange: handlePageChange,
+          isLoading,
+          ariaLabel: "Admin Provider Pagination",
+          variant: "admin",
+          showSinglePageSummary: true
+        }
+      )
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       DeleteConfirmationModal,
       {
@@ -59869,6 +60371,7 @@ const STATUS_TABS = [
   { label: "Published", value: "PUBLISHED" },
   { label: "Trash / Deleted", value: "deleted" }
 ];
+const ADMIN_SERVICES_PAGE_SIZE = 15;
 function AdminServicesPage() {
   var _a, _b, _c;
   const { admin } = useAuth();
@@ -59876,8 +60379,16 @@ function AdminServicesPage() {
   const [searchParams, setSearchParams] = distExports.useSearchParams();
   const currentStatus = searchParams.get("status") || "all";
   const providerIdFilter = searchParams.get("providerId") || "";
-  const [search, setSearch] = reactExports.useState(searchParams.get("search") || "");
+  const urlSearch = searchParams.get("search") || "";
+  const currentPage = Math.max(1, parseInt(searchParams.get("page"), 10) || 1);
+  const [search, setSearch] = reactExports.useState(urlSearch);
   const [services2, setServices] = reactExports.useState([]);
+  const [pagination, setPagination] = reactExports.useState({
+    currentPage: 1,
+    limit: ADMIN_SERVICES_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0
+  });
   const [isLoading, setIsLoading] = reactExports.useState(true);
   const [feedback, setFeedback] = reactExports.useState(null);
   const [viewingService, setViewingService] = reactExports.useState(null);
@@ -59885,35 +60396,88 @@ function AdminServicesPage() {
   const [deleteTarget, setDeleteTarget] = reactExports.useState(null);
   const [isDeleting, setIsDeleting] = reactExports.useState(false);
   const [deleteError, setDeleteError] = reactExports.useState("");
+  const abortControllerRef = reactExports.useRef(null);
   const fetchServices = reactExports.useCallback(async () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsLoading(true);
     try {
-      const res = await adminDeletionService.getServices({
-        status: currentStatus,
-        providerId: providerIdFilter,
-        search: search.trim()
-      });
+      const res = await adminDeletionService.getServices(
+        {
+          status: currentStatus,
+          providerId: providerIdFilter,
+          search: urlSearch.trim(),
+          page: currentPage,
+          limit: ADMIN_SERVICES_PAGE_SIZE
+        },
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
       if ((res == null ? void 0 : res.success) && Array.isArray(res.data)) {
+        const meta = res.pagination || {
+          currentPage,
+          limit: ADMIN_SERVICES_PAGE_SIZE,
+          totalRecords: res.data.length,
+          totalPages: res.data.length > 0 ? 1 : 0
+        };
+        if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+          const next = new URLSearchParams(searchParams);
+          next.set("page", String(meta.totalPages));
+          setSearchParams(next, { replace: true });
+          return;
+        }
+        if (meta.totalPages === 0 && currentPage > 1) {
+          const next = new URLSearchParams(searchParams);
+          next.delete("page");
+          setSearchParams(next, { replace: true });
+          return;
+        }
         setServices(res.data);
+        setPagination(meta);
       } else {
         setServices([]);
       }
     } catch (err) {
+      if ((err == null ? void 0 : err.name) === "AbortError" || controller.signal.aborted) return;
       setFeedback({ type: "error", message: err.message || "Failed to load services." });
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
-  }, [currentStatus, providerIdFilter, search]);
+  }, [currentStatus, providerIdFilter, urlSearch, currentPage, searchParams, setSearchParams]);
   reactExports.useEffect(() => {
+    setSearch(urlSearch);
     fetchServices();
-  }, [currentStatus, providerIdFilter]);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [currentStatus, providerIdFilter, urlSearch, currentPage]);
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchServices();
+    const next = new URLSearchParams(searchParams);
+    if (search.trim()) {
+      next.set("search", search.trim());
+    } else {
+      next.delete("search");
+    }
+    next.delete("page");
+    setSearchParams(next);
   };
   const handleTabChange = (val) => {
     const next = new URLSearchParams(searchParams);
     next.set("status", val);
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete("page");
+    } else {
+      next.set("page", String(targetPage));
+    }
     setSearchParams(next);
   };
   const handleApproval = async (svc, approvalStatus) => {
@@ -60078,174 +60642,191 @@ function AdminServicesPage() {
             ]
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-20 flex flex-col items-center justify-center", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-7 h-7 border-3 border-[#FF6A03] border-t-transparent rounded-full animate-spin mb-2" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Loading provider services & packages..." })
-        ] }) : services2.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-16 text-center", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Package, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-bold text-slate-700", children: currentStatus === "deleted" ? "Trash is Empty" : "No Services or Packages Found" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-400 max-w-sm mx-auto mt-1", children: currentStatus === "deleted" ? "No deleted services or packages are currently in trash." : "Provider services will appear here once providers create offerings." })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Service / Package" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Provider" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Category" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Price" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Approval" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Status" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4 text-right", children: "Actions" })
-          ] }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: services2.map((svc) => {
-            const isBusy = busyId === svc._id;
-            const isDeletedRow = Boolean(svc.isDeleted);
-            return /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/80 transition-colors", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block", children: svc.title }),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono text-slate-400 block", children: [
-                  "/",
-                  svc.slug
-                ] })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: svc.provider ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                distExports.Link,
-                {
-                  to: `/admin/providers/${svc.provider._id}`,
-                  className: "font-semibold text-[#012A7A] hover:underline inline-flex items-center gap-1",
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(BuildingComplex, { className: "w-3 h-3 text-slate-400" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: svc.provider.businessName })
-                  ]
-                }
-              ) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-400 italic", children: "Unknown Provider" }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-slate-700 block", children: svc.category }),
-                svc.subcategory && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-slate-400", children: svc.subcategory })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-semibold text-slate-800", children: svc.priceLabel || "Custom Quote" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "span",
-                {
-                  className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${svc.approvalStatus === "APPROVED" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : svc.approvalStatus === "REJECTED" ? "bg-rose-50 text-rose-700 border border-rose-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`,
-                  children: svc.approvalStatus
-                }
-              ) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: isDeletedRow ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200", children: "TRASHED" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "span",
-                {
-                  className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${svc.isActive && svc.publicationStatus === "PUBLISHED" ? "bg-teal-50 text-teal-700 border border-teal-200" : "bg-slate-100 text-slate-600"}`,
-                  children: [
-                    svc.publicationStatus,
-                    " ",
-                    svc.isActive ? "" : "(Inactive)"
-                  ]
-                }
-              ) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  "button",
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: [
+          isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-20 flex flex-col items-center justify-center", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-7 h-7 border-3 border-[#FF6A03] border-t-transparent rounded-full animate-spin mb-2" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Loading provider services & packages..." })
+          ] }) : services2.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-16 text-center", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Package, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-bold text-slate-700", children: currentStatus === "deleted" ? "Trash is Empty" : "No Services or Packages Found" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-400 max-w-sm mx-auto mt-1", children: currentStatus === "deleted" ? "No deleted services or packages are currently in trash." : "Provider services will appear here once providers create offerings." })
+          ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Service / Package" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Provider" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Category" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Price" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Approval" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Status" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4 text-right", children: "Actions" })
+            ] }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: services2.map((svc) => {
+              const isBusy = busyId === svc._id;
+              const isDeletedRow = Boolean(svc.isDeleted);
+              return /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/80 transition-colors", children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block", children: svc.title }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono text-slate-400 block", children: [
+                    "/",
+                    svc.slug
+                  ] })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: svc.provider ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  distExports.Link,
                   {
-                    type: "button",
-                    onClick: () => setViewingService(svc),
-                    className: "p-1.5 rounded-lg text-slate-500 hover:text-[#012A7A] hover:bg-slate-100 cursor-pointer",
-                    title: `View ${svc.title}`,
-                    "aria-label": `View ${svc.title}`,
-                    children: /* @__PURE__ */ jsxRuntimeExports.jsx(Eye, { className: "w-3.5 h-3.5" })
+                    to: `/admin/providers/${svc.provider._id}`,
+                    className: "font-semibold text-[#012A7A] hover:underline inline-flex items-center gap-1",
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(BuildingComplex, { className: "w-3 h-3 text-slate-400" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: svc.provider.businessName })
+                    ]
                   }
-                ),
-                !isDeletedRow ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                  svc.approvalStatus !== "APPROVED" && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: isBusy,
-                      onClick: () => handleApproval(svc, "APPROVED"),
-                      className: "py-1 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                      title: "Approve service",
-                      children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(CircleCheck, { className: "w-3 h-3" }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Approve" })
-                      ]
-                    }
-                  ),
-                  svc.approvalStatus === "PENDING" && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: isBusy,
-                      onClick: () => handleApproval(svc, "REJECTED"),
-                      className: "py-1 px-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                      title: "Reject service",
-                      children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(CircleX, { className: "w-3 h-3" }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Reject" })
-                      ]
-                    }
-                  ),
+                ) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-slate-400 italic", children: "Unknown Provider" }) }),
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-slate-700 block", children: svc.category }),
+                  svc.subcategory && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[11px] text-slate-400", children: svc.subcategory })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-semibold text-slate-800", children: svc.priceLabel || "Custom Quote" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "span",
+                  {
+                    className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${svc.approvalStatus === "APPROVED" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : svc.approvalStatus === "REJECTED" ? "bg-rose-50 text-rose-700 border border-rose-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`,
+                    children: svc.approvalStatus
+                  }
+                ) }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: isDeletedRow ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200", children: "TRASHED" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "span",
+                  {
+                    className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${svc.isActive && svc.publicationStatus === "PUBLISHED" ? "bg-teal-50 text-teal-700 border border-teal-200" : "bg-slate-100 text-slate-600"}`,
+                    children: [
+                      svc.publicationStatus,
+                      " ",
+                      svc.isActive ? "" : "(Inactive)"
+                    ]
+                  }
+                ) }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx(
                     "button",
                     {
                       type: "button",
-                      disabled: isBusy,
-                      onClick: () => handleToggleActive(svc),
-                      className: "p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer disabled:opacity-50",
-                      title: svc.isActive ? "Deactivate service" : "Activate service",
-                      "aria-label": svc.isActive ? `Deactivate ${svc.title}` : `Activate ${svc.title}`,
-                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Power, { className: "w-3.5 h-3.5" })
+                      onClick: () => setViewingService(svc),
+                      className: "p-1.5 rounded-lg text-slate-500 hover:text-[#012A7A] hover:bg-slate-100 cursor-pointer",
+                      title: `View ${svc.title}`,
+                      "aria-label": `View ${svc.title}`,
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Eye, { className: "w-3.5 h-3.5" })
                     }
                   ),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: isBusy,
-                      onClick: () => {
-                        setDeleteError("");
-                        setDeleteTarget({ service: svc, mode: "soft" });
-                      },
-                      className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50",
-                      title: `Move ${svc.title} to trash`,
-                      "aria-label": `Delete service ${svc.title}`,
-                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
-                    }
-                  )
-                ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: isBusy,
-                      onClick: () => handleRestore(svc),
-                      className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                      title: `Restore ${svc.title}`,
-                      children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
-                      ]
-                    }
-                  ),
-                  isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                    "button",
-                    {
-                      type: "button",
-                      disabled: isBusy,
-                      onClick: () => {
-                        setDeleteError("");
-                        setDeleteTarget({ service: svc, mode: "permanent" });
-                      },
-                      className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                      title: `Permanently delete ${svc.title}`,
-                      "aria-label": `Permanently delete service ${svc.title}`,
-                      children: [
-                        /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
-                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
-                      ]
-                    }
-                  )
-                ] })
-              ] }) })
-            ] }, svc._id);
-          }) })
-        ] }) }) }),
+                  !isDeletedRow ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                    svc.approvalStatus !== "APPROVED" && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        disabled: isBusy,
+                        onClick: () => handleApproval(svc, "APPROVED"),
+                        className: "py-1 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                        title: "Approve service",
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(CircleCheck, { className: "w-3 h-3" }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Approve" })
+                        ]
+                      }
+                    ),
+                    svc.approvalStatus === "PENDING" && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        disabled: isBusy,
+                        onClick: () => handleApproval(svc, "REJECTED"),
+                        className: "py-1 px-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                        title: "Reject service",
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(CircleX, { className: "w-3 h-3" }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Reject" })
+                        ]
+                      }
+                    ),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "button",
+                      {
+                        type: "button",
+                        disabled: isBusy,
+                        onClick: () => handleToggleActive(svc),
+                        className: "p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer disabled:opacity-50",
+                        title: svc.isActive ? "Deactivate service" : "Activate service",
+                        "aria-label": svc.isActive ? `Deactivate ${svc.title}` : `Activate ${svc.title}`,
+                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(Power, { className: "w-3.5 h-3.5" })
+                      }
+                    ),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(
+                      "button",
+                      {
+                        type: "button",
+                        disabled: isBusy,
+                        onClick: () => {
+                          setDeleteError("");
+                          setDeleteTarget({ service: svc, mode: "soft" });
+                        },
+                        className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50",
+                        title: `Move ${svc.title} to trash`,
+                        "aria-label": `Delete service ${svc.title}`,
+                        children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
+                      }
+                    )
+                  ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        disabled: isBusy,
+                        onClick: () => handleRestore(svc),
+                        className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                        title: `Restore ${svc.title}`,
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
+                        ]
+                      }
+                    ),
+                    isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                      "button",
+                      {
+                        type: "button",
+                        disabled: isBusy,
+                        onClick: () => {
+                          setDeleteError("");
+                          setDeleteTarget({ service: svc, mode: "permanent" });
+                        },
+                        className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                        title: `Permanently delete ${svc.title}`,
+                        "aria-label": `Permanently delete service ${svc.title}`,
+                        children: [
+                          /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
+                          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
+                        ]
+                      }
+                    )
+                  ] })
+                ] }) })
+              ] }, svc._id);
+            }) })
+          ] }) }),
+          !isLoading && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            Pagination,
+            {
+              currentPage,
+              totalPages: pagination.totalPages,
+              totalRecords: pagination.totalRecords,
+              limit: pagination.limit || ADMIN_SERVICES_PAGE_SIZE,
+              itemLabel: "services",
+              onPageChange: handlePageChange,
+              isLoading,
+              ariaLabel: "Admin Services Pagination",
+              variant: "admin",
+              showSinglePageSummary: true
+            }
+          )
+        ] }),
         viewingService && /* @__PURE__ */ jsxRuntimeExports.jsx(
           "div",
           {
@@ -61809,14 +62390,23 @@ const AdminCategoriesPage$1 = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Obje
   __proto__: null,
   default: AdminCategoriesPage
 }, Symbol.toStringTag, { value: "Module" }));
+const ADMIN_BLOGS_PAGE_SIZE = 10;
 function AdminBlogsPage() {
   var _a;
   const { token, admin } = useAuth();
   const isSuperAdmin = (admin == null ? void 0 : admin.role) === "SUPER_ADMIN";
   const [searchParams, setSearchParams] = distExports.useSearchParams();
   const currentStatus = searchParams.get("status") || "all";
-  const [search, setSearch] = reactExports.useState("");
+  const urlSearch = searchParams.get("search") || "";
+  const currentPage = Math.max(1, parseInt(searchParams.get("page"), 10) || 1);
+  const [search, setSearch] = reactExports.useState(urlSearch);
   const [blogs, setBlogs] = reactExports.useState([]);
+  const [pagination, setPagination] = reactExports.useState({
+    currentPage: 1,
+    limit: ADMIN_BLOGS_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0
+  });
   const [isLoading, setIsLoading] = reactExports.useState(true);
   const [error, setError] = reactExports.useState("");
   const [successMsg, setSuccessMsg] = reactExports.useState("");
@@ -61824,31 +62414,88 @@ function AdminBlogsPage() {
   const [isDeleting, setIsDeleting] = reactExports.useState(false);
   const [deleteError, setDeleteError] = reactExports.useState("");
   const [busyId, setBusyId] = reactExports.useState(null);
-  const fetchBlogs = () => {
+  const abortControllerRef = reactExports.useRef(null);
+  const fetchBlogs = reactExports.useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsLoading(true);
+    setError("");
     const query = new URLSearchParams();
     if (currentStatus !== "all") query.set("status", currentStatus);
-    if (search) query.set("search", search);
+    if (urlSearch) query.set("search", urlSearch);
+    query.set("page", String(currentPage));
+    query.set("limit", String(ADMIN_BLOGS_PAGE_SIZE));
     api.get(`/admin/blogs?${query.toString()}`, {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal
     }).then((res) => {
-      if (res.success && res.data) {
+      if (controller.signal.aborted) return;
+      if (res.success && Array.isArray(res.data)) {
+        const meta = res.pagination || {
+          currentPage,
+          limit: ADMIN_BLOGS_PAGE_SIZE,
+          totalRecords: res.data.length,
+          totalPages: res.data.length > 0 ? 1 : 0
+        };
+        if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+          const next = new URLSearchParams(searchParams);
+          next.set("page", String(meta.totalPages));
+          setSearchParams(next, { replace: true });
+          return;
+        }
+        if (meta.totalPages === 0 && currentPage > 1) {
+          const next = new URLSearchParams(searchParams);
+          next.delete("page");
+          setSearchParams(next, { replace: true });
+          return;
+        }
         setBlogs(res.data);
+        setPagination(meta);
       } else {
         setError("Failed to fetch blogs");
       }
     }).catch((err) => {
+      if ((err == null ? void 0 : err.name) === "AbortError" || controller.signal.aborted) return;
       setError(err.message || "Error querying blogs");
     }).finally(() => {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     });
-  };
+  }, [currentStatus, urlSearch, currentPage, token, searchParams, setSearchParams]);
   reactExports.useEffect(() => {
+    setSearch(urlSearch);
     fetchBlogs();
-  }, [currentStatus, token]);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [currentStatus, urlSearch, currentPage, token]);
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchBlogs();
+    const next = new URLSearchParams(searchParams);
+    if (search.trim()) {
+      next.set("search", search.trim());
+    } else {
+      next.delete("search");
+    }
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const handleStatusChange = (val) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("status", val);
+    next.delete("page");
+    setSearchParams(next);
+  };
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete("page");
+    } else {
+      next.set("page", String(targetPage));
+    }
+    setSearchParams(next);
   };
   const handleRestore = async (blog) => {
     if (busyId === blog._id) return;
@@ -61901,7 +62548,7 @@ function AdminBlogsPage() {
         "button",
         {
           type: "button",
-          onClick: () => setSearchParams({ status: tab.value }),
+          onClick: () => handleStatusChange(tab.value),
           className: `px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${currentStatus === tab.value ? tab.value === "deleted" ? "bg-rose-700 text-white" : "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`,
           children: tab.label
         },
@@ -61939,118 +62586,135 @@ function AdminBlogsPage() {
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: successMsg })
     ] }),
     error && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs", children: error }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-20 flex flex-col items-center justify-center", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-7 h-7 border-3 border-teal-500 border-t-transparent rounded-full animate-spin mb-2" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Querying editorial repository..." })
-    ] }) : blogs.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-16 text-center", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(BookOpen, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-bold text-slate-700", children: "No Articles Found" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-400 max-w-sm mx-auto mt-1 mb-4", children: "Create an editorial article to publish advice and checklists." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(distExports.Link, { to: "/admin/blogs/new", className: "btn-primary py-1.5 px-4 text-xs font-semibold", children: "Create First Article" })
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Title & Slug" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Category" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Author" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Status" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Published Date" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4 text-right", children: "Actions" })
-      ] }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: blogs.map((b) => {
-        var _a2;
-        return /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/80 transition-colors", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block max-w-md truncate", children: b.title }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono text-slate-500 block truncate max-w-xs", children: [
-              "/blog/",
-              b.slug
-            ] })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-medium text-slate-700", children: b.category }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-600", children: (((_a2 = b.author) == null ? void 0 : _a2.name) || "Staff").replace(/\bKONNEVIA\b/gi, "Dealsathi") }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "span",
-            {
-              className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${b.status === "published" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : b.status === "draft" ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-slate-100 text-slate-600"}`,
-              children: b.status.toUpperCase()
-            }
-          ) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-500 text-[11px]", children: b.publishedAt ? new Date(b.publishedAt).toLocaleDateString() : "—" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
-            !b.isDeleted && b.status === "published" && /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "a",
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: [
+      isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-20 flex flex-col items-center justify-center", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-7 h-7 border-3 border-teal-500 border-t-transparent rounded-full animate-spin mb-2" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Querying editorial repository..." })
+      ] }) : blogs.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "py-16 text-center", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(BookOpen, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-bold text-slate-700", children: "No Articles Found" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-400 max-w-sm mx-auto mt-1 mb-4", children: "Create an editorial article to publish advice and checklists." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(distExports.Link, { to: "/admin/blogs/new", className: "btn-primary py-1.5 px-4 text-xs font-semibold", children: "Create First Article" })
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Title & Slug" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Category" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Author" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Status" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4", children: "Published Date" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3 px-4 text-right", children: "Actions" })
+        ] }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: blogs.map((b) => {
+          var _a2;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/80 transition-colors", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-3.5 px-4", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold text-slate-900 block max-w-md truncate", children: b.title }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "text-[11px] font-mono text-slate-500 block truncate max-w-xs", children: [
+                "/blog/",
+                b.slug
+              ] })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-medium text-slate-700", children: b.category }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-600", children: (((_a2 = b.author) == null ? void 0 : _a2.name) || "Staff").replace(/\bKONNEVIA\b/gi, "Dealsathi") }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "span",
               {
-                href: `/blog/${b.slug}`,
-                target: "_blank",
-                rel: "noreferrer",
-                className: "text-slate-400 hover:text-slate-600 p-1 inline-block",
-                title: "View on Live Website",
-                children: /* @__PURE__ */ jsxRuntimeExports.jsx(ExternalLink, { className: "w-3.5 h-3.5" })
+                className: `inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full ${b.status === "published" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : b.status === "draft" ? "bg-amber-50 text-amber-700 border border-amber-200" : "bg-slate-100 text-slate-600"}`,
+                children: b.status.toUpperCase()
               }
-            ),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              distExports.Link,
-              {
-                to: `/admin/blogs/${b._id}`,
-                className: "btn-secondary py-1 px-3 text-[11px] font-semibold inline-flex items-center gap-1",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(SquarePen, { className: "w-3 h-3" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Edit" })
-                ]
-              }
-            ),
-            !b.isDeleted ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "button",
-              {
-                type: "button",
-                disabled: busyId === b._id,
-                onClick: () => {
-                  setDeleteError("");
-                  setDeleteTarget({ blog: b, mode: "soft" });
-                },
-                className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50",
-                title: `Move "${b.title}" to trash`,
-                "aria-label": `Delete article ${b.title}`,
-                children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
-              }
-            ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "button",
+            ) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-500 text-[11px]", children: b.publishedAt ? new Date(b.publishedAt).toLocaleDateString() : "—" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-right whitespace-nowrap", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inline-flex items-center justify-end gap-1.5", children: [
+              !b.isDeleted && b.status === "published" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "a",
                 {
-                  type: "button",
-                  disabled: busyId === b._id,
-                  onClick: () => handleRestore(b),
-                  className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                  title: `Restore "${b.title}"`,
+                  href: `/blog/${b.slug}`,
+                  target: "_blank",
+                  rel: "noreferrer",
+                  className: "text-slate-400 hover:text-slate-600 p-1 inline-block",
+                  title: "View on Live Website",
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(ExternalLink, { className: "w-3.5 h-3.5" })
+                }
+              ),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                distExports.Link,
+                {
+                  to: `/admin/blogs/${b._id}`,
+                  className: "btn-secondary py-1 px-3 text-[11px] font-semibold inline-flex items-center gap-1",
                   children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(SquarePen, { className: "w-3 h-3" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Edit" })
                   ]
                 }
               ),
-              isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              !b.isDeleted ? /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
                 {
                   type: "button",
                   disabled: busyId === b._id,
                   onClick: () => {
                     setDeleteError("");
-                    setDeleteTarget({ blog: b, mode: "permanent" });
+                    setDeleteTarget({ blog: b, mode: "soft" });
                   },
-                  className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
-                  title: `Permanently delete "${b.title}"`,
-                  "aria-label": `Permanently delete article ${b.title}`,
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
-                  ]
+                  className: "p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50",
+                  title: `Move "${b.title}" to trash`,
+                  "aria-label": `Delete article ${b.title}`,
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trash, { className: "w-3.5 h-3.5" })
                 }
-              )
-            ] })
-          ] }) })
-        ] }, b._id);
-      }) })
-    ] }) }) }),
+              ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    disabled: busyId === b._id,
+                    onClick: () => handleRestore(b),
+                    className: "py-1 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                    title: `Restore "${b.title}"`,
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(RotateCcw, { className: "w-3 h-3" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Restore" })
+                    ]
+                  }
+                ),
+                isSuperAdmin && /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                  "button",
+                  {
+                    type: "button",
+                    disabled: busyId === b._id,
+                    onClick: () => {
+                      setDeleteError("");
+                      setDeleteTarget({ blog: b, mode: "permanent" });
+                    },
+                    className: "py-1 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50",
+                    title: `Permanently delete "${b.title}"`,
+                    "aria-label": `Permanently delete article ${b.title}`,
+                    children: [
+                      /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldExclamationPoint, { className: "w-3 h-3" }),
+                      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Purge" })
+                    ]
+                  }
+                )
+              ] })
+            ] }) })
+          ] }, b._id);
+        }) })
+      ] }) }),
+      !isLoading && !error && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        Pagination,
+        {
+          currentPage,
+          totalPages: pagination.totalPages,
+          totalRecords: pagination.totalRecords,
+          limit: pagination.limit || ADMIN_BLOGS_PAGE_SIZE,
+          itemLabel: "articles",
+          onPageChange: handlePageChange,
+          isLoading,
+          ariaLabel: "Admin Blog Pagination",
+          variant: "admin",
+          showSinglePageSummary: true
+        }
+      )
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       DeleteConfirmationModal,
       {
@@ -62564,27 +63228,80 @@ const AdminBlogEditorPage$1 = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Obje
   __proto__: null,
   default: AdminBlogEditorPage
 }, Symbol.toStringTag, { value: "Module" }));
+const ADMIN_LOGS_PAGE_SIZE = 20;
 function AdminActivityLogsPage() {
+  const [searchParams, setSearchParams] = distExports.useSearchParams();
+  const currentPage = Math.max(1, parseInt(searchParams.get("page"), 10) || 1);
   const [logs, setLogs] = reactExports.useState([]);
+  const [pagination, setPagination] = reactExports.useState({
+    currentPage: 1,
+    limit: ADMIN_LOGS_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0
+  });
   const [isLoading, setIsLoading] = reactExports.useState(true);
   const [error, setError] = reactExports.useState("");
-  const fetchLogs = () => {
+  const abortControllerRef = reactExports.useRef(null);
+  const fetchLogs = reactExports.useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsLoading(true);
-    api.get("/admin/activity-logs?limit=50").then((res) => {
+    setError("");
+    const query = new URLSearchParams({
+      page: String(currentPage),
+      limit: String(ADMIN_LOGS_PAGE_SIZE)
+    });
+    api.get(`/admin/activity-logs?${query.toString()}`, { signal: controller.signal }).then((res) => {
+      if (controller.signal.aborted) return;
       if (res.success && Array.isArray(res.data)) {
+        const meta = res.pagination || {
+          currentPage,
+          limit: ADMIN_LOGS_PAGE_SIZE,
+          totalRecords: res.data.length,
+          totalPages: res.data.length > 0 ? 1 : 0
+        };
+        if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+          const next = new URLSearchParams(searchParams);
+          next.set("page", String(meta.totalPages));
+          setSearchParams(next, { replace: true });
+          return;
+        }
+        if (meta.totalPages === 0 && currentPage > 1) {
+          const next = new URLSearchParams(searchParams);
+          next.delete("page");
+          setSearchParams(next, { replace: true });
+          return;
+        }
         setLogs(res.data);
+        setPagination(meta);
       } else {
         setLogs([]);
       }
     }).catch((err) => {
+      if ((err == null ? void 0 : err.name) === "AbortError" || controller.signal.aborted) return;
       setError(err.message || "Error fetching activity logs");
     }).finally(() => {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     });
-  };
+  }, [currentPage, searchParams, setSearchParams]);
   reactExports.useEffect(() => {
     fetchLogs();
-  }, []);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [currentPage]);
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete("page");
+    } else {
+      next.set("page", String(targetPage));
+    }
+    setSearchParams(next);
+  };
   const getActionBadge = (action) => {
     if (action.includes("PERMANENTLY_DELETED")) {
       return "bg-rose-100 text-rose-900 border-rose-300";
@@ -62619,39 +63336,57 @@ function AdminActivityLogsPage() {
             " Activity logs are append-only security records. Deletion is intentionally restricted across all admin roles to preserve administrative accountability."
           ] })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-16 text-center", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-8 h-8 border-3 border-[#FF6A03] border-t-transparent rounded-full animate-spin mx-auto mb-3" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Loading audit records from database..." })
-        ] }) : logs.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-16 text-center text-slate-500 text-xs", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Activity, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold text-slate-700", children: "No activity logs recorded yet" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-400 mt-0.5", children: "Administrative events will automatically populate as operations occur." })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-bold", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Timestamp" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Operator" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Action" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Target Type" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Details" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "IP Address" })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden", children: [
+          error && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "p-4 m-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium", children: error }),
+          isLoading ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-16 text-center", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-8 h-8 border-3 border-[#FF6A03] border-t-transparent rounded-full animate-spin mx-auto mb-3" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-xs text-slate-500", children: "Loading audit records from database..." })
+          ] }) : logs.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "p-16 text-center text-slate-500 text-xs", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Activity, { className: "w-10 h-10 text-slate-300 mx-auto mb-2" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "font-semibold text-slate-700", children: "No activity logs recorded yet" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-400 mt-0.5", children: "Administrative events will automatically populate as operations occur." })
+          ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overflow-x-auto", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-left text-xs", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { className: "bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-bold", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Timestamp" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Operator" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Action" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Target Type" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "Details" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-3.5 px-4", children: "IP Address" })
+            ] }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: logs.map((log) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/70 transition-colors", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-500 font-mono text-[11px]", children: new Date(log.createdAt).toLocaleString() }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-semibold text-slate-900", children: log.adminEmail }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                "span",
+                {
+                  className: `inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${getActionBadge(
+                    log.action
+                  )}`,
+                  children: log.action
+                }
+              ) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded", children: log.targetType }) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-700 max-w-xs truncate", children: log.details ? JSON.stringify(log.details) : "—" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-400 font-mono text-[11px]", children: log.ip || "127.0.0.1" })
+            ] }, log._id)) })
           ] }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { className: "divide-y divide-slate-100", children: logs.map((log) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "hover:bg-slate-50/70 transition-colors", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-500 font-mono text-[11px]", children: new Date(log.createdAt).toLocaleString() }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 font-semibold text-slate-900", children: log.adminEmail }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-              "span",
-              {
-                className: `inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${getActionBadge(
-                  log.action
-                )}`,
-                children: log.action
-              }
-            ) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded", children: log.targetType }) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-700 max-w-xs truncate", children: log.details ? JSON.stringify(log.details) : "—" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-3.5 px-4 text-slate-400 font-mono text-[11px]", children: log.ip || "127.0.0.1" })
-          ] }, log._id)) })
-        ] }) }) })
+          !isLoading && !error && /* @__PURE__ */ jsxRuntimeExports.jsx(
+            Pagination,
+            {
+              currentPage,
+              totalPages: pagination.totalPages,
+              totalRecords: pagination.totalRecords,
+              limit: pagination.limit || ADMIN_LOGS_PAGE_SIZE,
+              itemLabel: "audit logs",
+              onPageChange: handlePageChange,
+              isLoading,
+              ariaLabel: "Activity Logs Pagination",
+              variant: "admin",
+              showSinglePageSummary: true
+            }
+          )
+        ] })
       ]
     }
   );

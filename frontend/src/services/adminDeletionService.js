@@ -36,13 +36,13 @@ export const adminDeletionService = {
     }),
 
   // Provider Services & Packages
-  getServices: (params = {}) => {
+  getServices: (params = {}, options = {}) => {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '' && v !== 'all') qs.set(k, String(v));
     });
     const str = qs.toString();
-    return api.get(`/admin/services${str ? `?${str}` : ''}`);
+    return api.get(`/admin/services${str ? `?${str}` : ''}`, options);
   },
   updateServiceApproval: (id, payload) =>
     api.patch(`/admin/services/${encodeURIComponent(id)}/approval`, payload),

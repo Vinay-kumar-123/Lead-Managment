@@ -128,6 +128,7 @@ export default function CategoryDetailPage() {
       <div className="bg-background min-h-[70vh] flex items-center justify-center py-16 px-4">
         <EmptyState
           icon={FolderOpen}
+          headingAs="h1"
           title="Category Not Found"
           description={`We couldn't find a marketplace category matching "${slug}". Please browse our full directory to discover available verticals.`}
           actionLabel="Browse All Categories"

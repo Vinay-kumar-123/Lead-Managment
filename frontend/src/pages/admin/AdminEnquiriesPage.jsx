@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout.jsx';
 import DeleteConfirmationModal from '../../components/admin/DeleteConfirmationModal.jsx';
+import Pagination from '../../components/common/Pagination.jsx';
 import adminDeletionService from '../../services/adminDeletionService.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import api from '../../services/api.js';
@@ -31,14 +33,27 @@ const STATUS_OPTIONS = [
   { value: 'deleted', label: 'Trash / Deleted' },
 ];
 
+const ADMIN_ENQUIRIES_PAGE_SIZE = 15;
+
 export default function AdminEnquiriesPage() {
   const { admin } = useAuth();
   const isSuperAdmin = admin?.role === 'SUPER_ADMIN';
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const statusFilter = searchParams.get('status') || 'all';
+  const urlSearch = searchParams.get('search') || '';
+  const currentPage = Math.max(1, parseInt(searchParams.get('page'), 10) || 1);
+
   const [enquiries, setEnquiries] = useState([]);
+  const [pagination, setPagination] = useState({
+    currentPage: 1,
+    limit: ADMIN_ENQUIRIES_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0,
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(urlSearch);
 
   // Selected enquiry for inspection / status update
   const [selectedEnquiry, setSelectedEnquiry] = useState(null);
@@ -51,37 +66,100 @@ export default function AdminEnquiriesPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const abortControllerRef = useRef(null);
 
-  const fetchEnquiries = () => {
+  const fetchEnquiries = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsLoading(true);
+    setError('');
     const params = new URLSearchParams();
     if (statusFilter !== 'all') params.append('status', statusFilter);
-    if (searchQuery.trim()) params.append('search', searchQuery.trim());
+    if (urlSearch.trim()) params.append('search', urlSearch.trim());
+    params.append('page', String(currentPage));
+    params.append('limit', String(ADMIN_ENQUIRIES_PAGE_SIZE));
 
     api
-      .get(`/admin/enquiries?${params.toString()}`)
+      .get(`/admin/enquiries?${params.toString()}`, { signal: controller.signal })
       .then((res) => {
+        if (controller.signal.aborted) return;
         if (res.success && Array.isArray(res.data)) {
+          const meta = res.pagination || {
+            currentPage,
+            limit: ADMIN_ENQUIRIES_PAGE_SIZE,
+            totalRecords: res.data.length,
+            totalPages: res.data.length > 0 ? 1 : 0,
+          };
+          if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+            const next = new URLSearchParams(searchParams);
+            next.set('page', String(meta.totalPages));
+            setSearchParams(next, { replace: true });
+            return;
+          }
+          if (meta.totalPages === 0 && currentPage > 1) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('page');
+            setSearchParams(next, { replace: true });
+            return;
+          }
           setEnquiries(res.data);
+          setPagination(meta);
         } else {
           setEnquiries([]);
         }
       })
       .catch((err) => {
+        if (err?.name === 'AbortError' || controller.signal.aborted) return;
         setError(err.message || 'Error loading enquiries');
       })
       .finally(() => {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       });
-  };
+  }, [statusFilter, urlSearch, currentPage, searchParams, setSearchParams]);
 
   useEffect(() => {
+    setSearchQuery(urlSearch);
     fetchEnquiries();
-  }, [statusFilter]);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [statusFilter, urlSearch, currentPage]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchEnquiries();
+    const next = new URLSearchParams(searchParams);
+    if (searchQuery.trim()) {
+      next.set('search', searchQuery.trim());
+    } else {
+      next.delete('search');
+    }
+    next.delete('page');
+    setSearchParams(next);
+  };
+
+  const handleStatusFilterChange = (val) => {
+    const next = new URLSearchParams(searchParams);
+    if (val === 'all') {
+      next.delete('status');
+    } else {
+      next.set('status', val);
+    }
+    next.delete('page');
+    setSearchParams(next);
+  };
+
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete('page');
+    } else {
+      next.set('page', String(targetPage));
+    }
+    setSearchParams(next);
   };
 
   const handleStatusUpdate = async () => {
@@ -218,7 +296,7 @@ export default function AdminEnquiriesPage() {
           <Filter className="w-4 h-4 text-slate-400" />
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => handleStatusFilterChange(e.target.value)}
             className="w-full sm:w-auto text-xs py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6A03] font-medium"
           >
             {STATUS_OPTIONS.map((opt) => (
@@ -372,6 +450,21 @@ export default function AdminEnquiriesPage() {
               </tbody>
             </table>
           </div>
+        )}
+
+        {!isLoading && !error && (
+          <Pagination
+            currentPage={currentPage}
+            totalPages={pagination.totalPages}
+            totalRecords={pagination.totalRecords}
+            limit={pagination.limit || ADMIN_ENQUIRIES_PAGE_SIZE}
+            itemLabel="enquiries"
+            onPageChange={handlePageChange}
+            isLoading={isLoading}
+            ariaLabel="Admin Enquiries Pagination"
+            variant="admin"
+            showSinglePageSummary
+          />
         )}
       </div>
 

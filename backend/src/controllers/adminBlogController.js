@@ -2,6 +2,11 @@ import Blog from '../models/Blog.js';
 import deletionService, { assertValidObjectId } from '../services/deletionService.js';
 import { escapeRegex } from '../services/categoryService.js';
 import { successResponse, errorResponse } from '../utils/apiResponse.js';
+import {
+  parsePaginationParams,
+  buildPaginationMeta,
+  sendPaginatedArrayResponse,
+} from '../utils/pagination.js';
 import { logAdminActivity } from '../services/activityLogger.js';
 import logger from '../utils/logger.js';
 
@@ -31,6 +36,10 @@ export const adminBlogController = {
   async getBlogs(req, res, next) {
     try {
       const { status, search, deleted } = req.query;
+      const { page, limit, skip } = parsePaginationParams(req.query, {
+        defaultLimit: 10,
+        maxLimit: 100,
+      });
       const query = {};
 
       if (status === 'deleted' || deleted === 'only') {
@@ -51,8 +60,20 @@ export const adminBlogController = {
         ];
       }
 
-      const blogs = await Blog.find(query).sort({ createdAt: -1 }).lean();
-      return successResponse(res, blogs);
+      const [blogs, totalRecords] = await Promise.all([
+        Blog.find(query)
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Blog.countDocuments(query),
+      ]);
+
+      return sendPaginatedArrayResponse(
+        res,
+        blogs,
+        buildPaginationMeta({ page, limit, totalRecords })
+      );
     } catch (err) {
       return handleBlogControllerError(err, res, next);
     }

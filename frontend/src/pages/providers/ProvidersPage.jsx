@@ -3,6 +3,7 @@ import { useSearchParams, useLocation, Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
 import { usePageSsr, normalizeRouteKey } from '../../context/SsrDataContext.jsx';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
+import Pagination from '../../components/common/Pagination.jsx';
 import ProviderCard from '../../components/marketplace/ProviderCard.jsx';
 import providerService from '../../services/providerService.js';
 import { useCategories } from '../../hooks/useCategories.js';
@@ -10,6 +11,7 @@ import {
   buildBreadcrumbSchema,
   buildCanonical,
   buildCollectionPageSchema,
+  normalizeCityDisplay,
 } from '../../utils/seo.js';
 import {
   Search,
@@ -20,8 +22,6 @@ import {
   ShieldAlert,
   RotateCcw,
   ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
   Info,
   Sparkles,
   AlertCircle,
@@ -57,12 +57,12 @@ function buildClientProviderSeo({
       ? (catObj.subcategories || []).find((s) => s.slug === cleanSub && s.isActive !== false)
       : null;
 
-  const cleanCity = String(city || '').trim();
+  const cleanCity = normalizeCityDisplay(city);
   const subjectLabel = subObj?.name || catObj?.name || '';
 
   const canonicalParams = new URLSearchParams();
-  if (catObj?.slug || categorySlug) {
-    canonicalParams.set('category', catObj?.slug || categorySlug);
+  if (catObj?.slug) {
+    canonicalParams.set('category', catObj.slug);
   }
   if (cleanCity) {
     canonicalParams.set('city', cleanCity);
@@ -70,8 +70,8 @@ function buildClientProviderSeo({
   if (page > 1) {
     canonicalParams.set('page', String(page));
   }
-  if (subObj?.slug || cleanSub) {
-    canonicalParams.set('subcategory', subObj?.slug || cleanSub);
+  if (subObj?.slug) {
+    canonicalParams.set('subcategory', subObj.slug);
   }
   const canonicalQs = canonicalParams.toString();
   const canonical = buildCanonical(canonicalQs ? `/providers?${canonicalQs}` : '/providers');
@@ -251,6 +251,7 @@ export default function ProvidersPage() {
     }
     hasNavigatedRef.current = true;
 
+    const controller = new AbortController();
     let isMounted = true;
     setIsLoading(true);
     setFetchError('');
@@ -265,9 +266,10 @@ export default function ProvidersPage() {
         page: pageParam,
         limit: 12,
         sort: sortParam,
+        signal: controller.signal,
       })
       .then((res) => {
-        if (!isMounted) return;
+        if (!isMounted || controller.signal.aborted) return;
         const rows = res.data || [];
         const pages = res.totalPages || 1;
         setProvidersList(rows);
@@ -281,7 +283,7 @@ export default function ProvidersPage() {
         setIsLoading(false);
       })
       .catch((err) => {
-        if (!isMounted) return;
+        if (!isMounted || err?.name === 'AbortError' || controller.signal.aborted) return;
         setProvidersList([]);
         setTotalCount(0);
         setTotalPages(1);
@@ -295,6 +297,7 @@ export default function ProvidersPage() {
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [searchParams, currentRouteKey, ssr, ssrPage]);
 
@@ -732,47 +735,18 @@ export default function ProvidersPage() {
             </div>
 
             {/* Crawlable Pagination Controls */}
-            {totalPages > 1 && (
-              <nav aria-label="Provider Directory Pagination" className="mt-10 flex items-center justify-center gap-3">
-                {currentPage > 1 ? (
-                  <Link
-                    to={buildProvidersHref({ page: currentPage - 1 })}
-                    className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span>Previous</span>
-                  </Link>
-                ) : (
-                  <span
-                    className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1 opacity-40"
-                    aria-disabled="true"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span>Previous</span>
-                  </span>
-                )}
-                <span className="text-xs font-semibold text-primary px-2">
-                  Page {currentPage} of {totalPages}
-                </span>
-                {currentPage < totalPages ? (
-                  <Link
-                    to={buildProvidersHref({ page: currentPage + 1 })}
-                    className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1"
-                  >
-                    <span>Next</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </Link>
-                ) : (
-                  <span
-                    className="btn-secondary text-xs py-2 px-4 inline-flex items-center gap-1 opacity-40"
-                    aria-disabled="true"
-                  >
-                    <span>Next</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </span>
-                )}
-              </nav>
-            )}
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalRecords={totalCount}
+              limit={12}
+              itemLabel="providers"
+              buildHref={(p) => buildProvidersHref({ page: p })}
+              isLoading={isLoading}
+              ariaLabel="Provider Directory Pagination"
+              variant="public"
+              className="mt-8"
+            />
           </>
         ) : (
           <div className="bg-white rounded-2xl border border-border/80 p-8 sm:p-10 text-center max-w-2xl mx-auto shadow-xs">

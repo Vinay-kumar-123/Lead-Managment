@@ -8,6 +8,7 @@ import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import BrandLogo from '../../components/common/BrandLogo.jsx';
 import Alert from '../../components/common/Alert.jsx';
 import GoogleSignInButton from '../../components/provider/GoogleSignInButton.jsx';
+import { buildBreadcrumbSchema, buildCanonical } from '../../utils/seo.js';
 import {
   Briefcase,
   CheckCircle2,
@@ -77,7 +78,8 @@ export default function BecomePartnerPage() {
     title: 'Become a Partner — Provider Onboarding & Google Sign-In — Dealsathi',
     description:
       'Sign in with Google to onboard your business on Dealsathi. Manage your service packages, listings, and customer enquiries from a unified Provider Dashboard.',
-    canonical: 'https://dealsathi.in/become-a-partner',
+    canonical: buildCanonical('/become-a-partner'),
+    jsonLd: buildBreadcrumbSchema([{ name: 'Become a Partner', path: '/become-a-partner' }]),
   });
 
   // Redirect returning providers who already completed onboarding directly to their Provider Dashboard
@@ -318,8 +320,7 @@ export default function BecomePartnerPage() {
   );
 
   const breadcrumbItems = [
-    { label: 'Home', href: '/' },
-    { label: 'Become a Partner', href: null },
+    { label: 'Become a Partner' },
   ];
 
   if (authLoading) {

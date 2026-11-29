@@ -20,6 +20,15 @@ const LEGACY_TEMP_DIR = path.resolve(FRONTEND_ROOT, '.prerender-tmp');
 
 export const PRERENDER_ROUTES = [
   '/',
+  '/get-quote',
+  '/become-a-partner',
+  '/about',
+  '/contact',
+  '/privacy-policy',
+  '/terms',
+];
+
+export const REMOVED_SSR_PRERENDER_ROUTES = [
   '/categories',
   '/categories/home-construction',
   '/categories/events-lifestyle',
@@ -33,12 +42,6 @@ export const PRERENDER_ROUTES = [
   '/services/website-development',
   '/providers',
   '/blog',
-  '/get-quote',
-  '/become-a-partner',
-  '/about',
-  '/contact',
-  '/privacy-policy',
-  '/terms',
 ];
 
 function escapeHtmlAttr(value) {

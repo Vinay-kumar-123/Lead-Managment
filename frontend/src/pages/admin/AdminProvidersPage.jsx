@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout.jsx';
 import DeleteConfirmationModal from '../../components/admin/DeleteConfirmationModal.jsx';
+import Pagination from '../../components/common/Pagination.jsx';
 import adminDeletionService from '../../services/adminDeletionService.js';
 import api from '../../services/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -17,14 +18,24 @@ import {
   Package,
 } from 'lucide-react';
 
+const ADMIN_PROVIDERS_PAGE_SIZE = 15;
+
 export default function AdminProvidersPage() {
   const { token, admin } = useAuth();
   const isSuperAdmin = admin?.role === 'SUPER_ADMIN';
   const [searchParams, setSearchParams] = useSearchParams();
 
   const publicationStatus = searchParams.get('publication') || 'all';
-  const [search, setSearch] = useState('');
+  const urlSearch = searchParams.get('search') || '';
+  const currentPage = Math.max(1, parseInt(searchParams.get('page'), 10) || 1);
+  const [search, setSearch] = useState(urlSearch);
   const [providers, setProviders] = useState([]);
+  const [pagination, setPagination] = useState({
+    currentPage: 1,
+    limit: ADMIN_PROVIDERS_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0,
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -33,39 +44,99 @@ export default function AdminProvidersPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const abortControllerRef = useRef(null);
 
-  const fetchProviders = () => {
+  const fetchProviders = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsLoading(true);
+    setError('');
     const query = new URLSearchParams();
     if (publicationStatus !== 'all') query.set('publicationStatus', publicationStatus);
-    if (search) query.set('search', search);
+    if (urlSearch) query.set('search', urlSearch);
+    query.set('page', String(currentPage));
+    query.set('limit', String(ADMIN_PROVIDERS_PAGE_SIZE));
 
     api
       .get(`/admin/providers?${query.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
       })
       .then((res) => {
-        if (res.success && res.data) {
+        if (controller.signal.aborted) return;
+        if (res.success && Array.isArray(res.data)) {
+          const meta = res.pagination || {
+            currentPage,
+            limit: ADMIN_PROVIDERS_PAGE_SIZE,
+            totalRecords: res.data.length,
+            totalPages: res.data.length > 0 ? 1 : 0,
+          };
+          if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+            const next = new URLSearchParams(searchParams);
+            next.set('page', String(meta.totalPages));
+            setSearchParams(next, { replace: true });
+            return;
+          }
+          if (meta.totalPages === 0 && currentPage > 1) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('page');
+            setSearchParams(next, { replace: true });
+            return;
+          }
           setProviders(res.data);
+          setPagination(meta);
         } else {
           setError('Failed to fetch providers');
         }
       })
       .catch((err) => {
+        if (err?.name === 'AbortError' || controller.signal.aborted) return;
         setError(err.message || 'Error querying providers');
       })
       .finally(() => {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       });
-  };
+  }, [publicationStatus, urlSearch, currentPage, token, searchParams, setSearchParams]);
 
   useEffect(() => {
+    setSearch(urlSearch);
     fetchProviders();
-  }, [publicationStatus, token]);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [publicationStatus, urlSearch, currentPage, token]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchProviders();
+    const next = new URLSearchParams(searchParams);
+    if (search.trim()) {
+      next.set('search', search.trim());
+    } else {
+      next.delete('search');
+    }
+    next.delete('page');
+    setSearchParams(next);
+  };
+
+  const handlePublicationChange = (val) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('publication', val);
+    next.delete('page');
+    setSearchParams(next);
+  };
+
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete('page');
+    } else {
+      next.set('page', String(targetPage));
+    }
+    setSearchParams(next);
   };
 
   const openDeleteModal = async (provider, mode) => {
@@ -147,7 +218,7 @@ export default function AdminProvidersPage() {
             <button
               key={tab.value}
               type="button"
-              onClick={() => setSearchParams({ publication: tab.value })}
+              onClick={() => handlePublicationChange(tab.value)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                 publicationStatus === tab.value
                   ? tab.value === 'DELETED'
@@ -335,6 +406,21 @@ export default function AdminProvidersPage() {
               </tbody>
             </table>
           </div>
+        )}
+
+        {!isLoading && !error && (
+          <Pagination
+            currentPage={currentPage}
+            totalPages={pagination.totalPages}
+            totalRecords={pagination.totalRecords}
+            limit={pagination.limit || ADMIN_PROVIDERS_PAGE_SIZE}
+            itemLabel="providers"
+            onPageChange={handlePageChange}
+            isLoading={isLoading}
+            ariaLabel="Admin Provider Pagination"
+            variant="admin"
+            showSinglePageSummary
+          />
         )}
       </div>
 

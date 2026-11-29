@@ -142,6 +142,7 @@ export default function ProviderProfilePage() {
       <div className="bg-background min-h-[70vh] flex items-center justify-center py-16 px-4">
         <EmptyState
           icon={AlertCircle}
+          headingAs="h1"
           title="Unable to Load Provider Profile Right Now"
           description="Our directory service is taking longer than expected to respond. Please retry or browse other verified providers."
           actionLabel="View All Providers"
@@ -166,6 +167,7 @@ export default function ProviderProfilePage() {
       <div className="bg-background min-h-[70vh] flex items-center justify-center py-16 px-4">
         <EmptyState
           icon={UserX}
+          headingAs="h1"
           title="Provider Profile Not Found"
           description={`We couldn't find a service provider matching profile slug "${slug}".`}
           actionLabel="View All Providers"

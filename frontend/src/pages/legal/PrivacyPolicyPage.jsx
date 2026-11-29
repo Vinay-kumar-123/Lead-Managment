@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { buildBreadcrumbSchema, buildCanonical } from '../../utils/seo.js';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import {
@@ -19,7 +20,8 @@ export default function PrivacyPolicyPage() {
   usePageMeta({
     title: 'Privacy Policy — Dealsathi Data Governance & Protection Protocols',
     description: 'Read the Dealsathi Privacy Policy detailing our information collection practices, customer consent management, vetted provider data sharing, and DPDP governance.',
-    canonical: 'https://dealsathi.in/privacy-policy',
+    canonical: buildCanonical('/privacy-policy'),
+    jsonLd: buildBreadcrumbSchema([{ name: 'Privacy Policy', path: '/privacy-policy' }]),
   });
 
   return (

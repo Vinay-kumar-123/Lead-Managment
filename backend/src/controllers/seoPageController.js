@@ -64,6 +64,11 @@ function sendSsrHtml(res, { statusCode = 200, html, cacheControl, xRobotsTag = n
   return res.status(statusCode).send(html);
 }
 
+function redirectToCanonicalPath(res, canonicalPath, search = '') {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  return res.redirect(301, `${canonicalPath}${search}`);
+}
+
 function handleSsrError(res, next, err, routeLabel) {
   if (
     err instanceof SeoShellUnavailableError ||
@@ -162,11 +167,6 @@ export const seoPageController = {
     try {
       if (!ensureDbConnected(res, routeKey)) return;
 
-      if (pathname.length > 1 && pathname.endsWith('/')) {
-        res.setHeader('Cache-Control', 'public, max-age=300');
-        return res.redirect(301, `/blog${search}`);
-      }
-
       const rawPage = req.query.page !== undefined ? String(req.query.page).trim() : '';
       let page = 1;
       let isInvalidPage = false;
@@ -181,9 +181,21 @@ export const seoPageController = {
         }
       }
 
+      const isExplicitPageOne = !isInvalidPage && rawPage !== '' && page === 1;
+      if (pathname !== '/blog' || isExplicitPageOne) {
+        let nextSearch = search;
+        if (isExplicitPageOne && search) {
+          const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+          params.delete('page');
+          const nextQs = params.toString();
+          nextSearch = nextQs ? `?${nextQs}` : '';
+        }
+        return redirectToCanonicalPath(res, '/blog', nextSearch);
+      }
+
       const category = String(req.query.category || '').trim();
       const searchQuery = String(req.query.search || '').trim();
-      const limit = 9;
+      const limit = 10;
       const categories = await loadPublicCategoriesOr503(res, routeKey);
       if (!categories) return;
       const year = new Date().getUTCFullYear();
@@ -232,7 +244,7 @@ export const seoPageController = {
         [articles, total, blogCategories] = await Promise.all([
           Blog.find(query)
             .select('-content -deletedAt -deletedBy -deleteReason -__v')
-            .sort({ publishedAt: -1 })
+            .sort({ publishedAt: -1, _id: -1 })
             .skip((page - 1) * limit)
             .limit(limit)
             .lean(),
@@ -327,9 +339,9 @@ export const seoPageController = {
         });
       }
 
-      if ((pathname.length > 1 && pathname.endsWith('/')) || rawSlug !== blog.slug) {
-        res.setHeader('Cache-Control', 'public, max-age=300');
-        return res.redirect(301, `/blog/${blog.slug}${search}`);
+      const canonicalBlogPath = `/blog/${blog.slug}`;
+      if (pathname !== canonicalBlogPath) {
+        return redirectToCanonicalPath(res, canonicalBlogPath, search);
       }
 
       let relatedArticles = [];
@@ -549,9 +561,9 @@ export const seoPageController = {
 
       const publicProvider = toPublicProviderDto(provider, { approvedServices });
 
-      if ((pathname.length > 1 && pathname.endsWith('/')) || rawSlug !== publicProvider.slug) {
-        res.setHeader('Cache-Control', 'public, max-age=300');
-        return res.redirect(301, `/providers/${publicProvider.slug}${search}`);
+      const canonicalProviderPath = `/providers/${publicProvider.slug}`;
+      if (pathname !== canonicalProviderPath) {
+        return redirectToCanonicalPath(res, canonicalProviderPath, search);
       }
 
       const rendered = await seoRenderService.renderPage({
@@ -587,9 +599,8 @@ export const seoPageController = {
     try {
       if (!ensureDbConnected(res, routeKey)) return;
 
-      if (pathname.length > 1 && pathname.endsWith('/')) {
-        res.setHeader('Cache-Control', 'public, max-age=300');
-        return res.redirect(301, `/categories${search}`);
+      if (pathname !== '/categories') {
+        return redirectToCanonicalPath(res, '/categories', search);
       }
 
       const categories = await loadPublicCategoriesOr503(res, routeKey);
@@ -658,9 +669,9 @@ export const seoPageController = {
         });
       }
 
-      if ((pathname.length > 1 && pathname.endsWith('/')) || rawSlug !== category.slug) {
-        res.setHeader('Cache-Control', 'public, max-age=300');
-        return res.redirect(301, `/categories/${category.slug}${search}`);
+      const canonicalCategoryPath = `/categories/${category.slug}`;
+      if (pathname !== canonicalCategoryPath) {
+        return redirectToCanonicalPath(res, canonicalCategoryPath, search);
       }
 
       let rawProviders = [];
@@ -717,9 +728,8 @@ export const seoPageController = {
     try {
       if (!ensureDbConnected(res, routeKey)) return;
 
-      if (pathname.length > 1 && pathname.endsWith('/')) {
-        res.setHeader('Cache-Control', 'public, max-age=300');
-        return res.redirect(301, `/services${search}`);
+      if (pathname !== '/services') {
+        return redirectToCanonicalPath(res, '/services', search);
       }
 
       const categories = await loadPublicCategoriesOr503(res, routeKey);
@@ -790,9 +800,9 @@ export const seoPageController = {
         });
       }
 
-      if ((pathname.length > 1 && pathname.endsWith('/')) || rawSlug !== service.slug) {
-        res.setHeader('Cache-Control', 'public, max-age=300');
-        return res.redirect(301, `/services/${service.slug}${search}`);
+      const canonicalServicePath = `/services/${service.slug}`;
+      if (pathname !== canonicalServicePath) {
+        return redirectToCanonicalPath(res, canonicalServicePath, search);
       }
 
       let providers = [];

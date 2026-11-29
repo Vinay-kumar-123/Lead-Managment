@@ -5,6 +5,7 @@ import { usePageSsr, normalizeRouteKey } from '../../context/SsrDataContext.jsx'
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
+import Pagination from '../../components/common/Pagination.jsx';
 import blogService from '../../services/blogService.js';
 import { buildBreadcrumbSchema, buildCollectionPageSchema } from '../../utils/seo.js';
 import {
@@ -13,10 +14,10 @@ import {
   Clock,
   ArrowRight,
   Sparkles,
-  ChevronLeft,
-  ChevronRight,
   RotateCcw,
 } from 'lucide-react';
+
+const BLOG_PAGE_SIZE = 10;
 
 export default function BlogListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -40,8 +41,8 @@ export default function BlogListPage() {
   );
   const [pagination, setPagination] = useState(() =>
     ssrMatched
-      ? ssrPage.pagination || { page: currentPage, limit: 9, total: 0, pages: 1 }
-      : { page: currentPage, limit: 9, total: 0, pages: 1 }
+      ? ssrPage.pagination || { page: currentPage, limit: BLOG_PAGE_SIZE, total: 0, pages: 1 }
+      : { page: currentPage, limit: BLOG_PAGE_SIZE, total: 0, pages: 1 }
   );
   const [isLoading, setIsLoading] = useState(() => !ssrMatched);
   const [isNotFound, setIsNotFound] = useState(() =>
@@ -122,6 +123,7 @@ export default function BlogListPage() {
     }
     hasNavigatedRef.current = true;
 
+    const controller = new AbortController();
     let isMounted = true;
     setIsLoading(true);
     setError(null);
@@ -130,15 +132,21 @@ export default function BlogListPage() {
     blogService
       .getBlogs({
         page: currentPage,
-        limit: 9,
+        limit: BLOG_PAGE_SIZE,
         category: currentCategory,
         search: currentSearch,
+        signal: controller.signal,
       })
       .then((res) => {
-        if (!isMounted) return;
+        if (!isMounted || controller.signal.aborted) return;
         if (res.success && res.data) {
           const nextBlogs = res.data.blogs || [];
-          const nextPagination = res.data.pagination || { page: currentPage, limit: 9, total: 0, pages: 1 };
+          const nextPagination = res.data.pagination || {
+            page: currentPage,
+            limit: BLOG_PAGE_SIZE,
+            total: 0,
+            pages: 1,
+          };
           setArticles(nextBlogs);
           setPagination(nextPagination);
           if (currentPage > 1 && nextPagination.pages > 0 && currentPage > nextPagination.pages) {
@@ -149,16 +157,17 @@ export default function BlogListPage() {
         }
       })
       .catch((err) => {
-        if (!isMounted) return;
+        if (!isMounted || err?.name === 'AbortError' || controller.signal.aborted) return;
         console.error('Blog listing error:', err);
         setError('Unable to reach the editorial service. Please try again shortly.');
       })
       .finally(() => {
-        if (isMounted) setIsLoading(false);
+        if (isMounted && !controller.signal.aborted) setIsLoading(false);
       });
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [currentCategory, currentSearch, currentPage, currentRouteKey, ssr, ssrPage]);
 
@@ -179,7 +188,7 @@ export default function BlogListPage() {
     } else {
       params.delete('search');
     }
-    params.set('page', '1');
+    params.delete('page');
     setSearchParams(params);
   };
 
@@ -190,7 +199,7 @@ export default function BlogListPage() {
     } else {
       params.set('category', cat);
     }
-    params.set('page', '1');
+    params.delete('page');
     setSearchParams(params);
   };
 
@@ -455,45 +464,17 @@ export default function BlogListPage() {
             )}
 
             {/* Crawlable Pagination Controls */}
-            {pagination.pages > 1 && (
-              <nav aria-label="Blog Pagination" className="flex items-center justify-center gap-2 pt-8">
-                {currentPage > 1 ? (
-                  <Link
-                    to={buildPageHref(currentPage - 1)}
-                    className="btn-ghost p-2 text-xs border border-border rounded-lg inline-flex items-center"
-                    aria-label="Previous page"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </Link>
-                ) : (
-                  <span
-                    className="btn-ghost p-2 text-xs border border-border rounded-lg opacity-40 inline-flex items-center"
-                    aria-disabled="true"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </span>
-                )}
-                <span className="text-xs font-semibold text-primary px-3">
-                  Page {currentPage} of {pagination.pages}
-                </span>
-                {currentPage < pagination.pages ? (
-                  <Link
-                    to={buildPageHref(currentPage + 1)}
-                    className="btn-ghost p-2 text-xs border border-border rounded-lg inline-flex items-center"
-                    aria-label="Next page"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </Link>
-                ) : (
-                  <span
-                    className="btn-ghost p-2 text-xs border border-border rounded-lg opacity-40 inline-flex items-center"
-                    aria-disabled="true"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </span>
-                )}
-              </nav>
-            )}
+            <Pagination
+              currentPage={currentPage}
+              totalPages={pagination.pages ?? pagination.totalPages ?? 1}
+              totalRecords={pagination.totalRecords ?? pagination.total ?? 0}
+              limit={pagination.limit || BLOG_PAGE_SIZE}
+              itemLabel="articles"
+              buildHref={buildPageHref}
+              isLoading={isLoading}
+              ariaLabel="Blog Pagination"
+              variant="public"
+            />
           </div>
         )}
       </div>

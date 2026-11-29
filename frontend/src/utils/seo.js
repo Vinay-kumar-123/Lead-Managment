@@ -17,6 +17,24 @@ export function buildCanonical(path = '') {
   return `${siteConfig.url}${cleanPath}`;
 }
 
+const CITY_ACRONYM_WORDS = new Set(['ncr', 'bkc']);
+
+export function normalizeCityDisplay(rawCity) {
+  const collapsed = String(rawCity || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!collapsed) return '';
+
+  return collapsed
+    .split(' ')
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (CITY_ACRONYM_WORDS.has(lower)) return lower.toUpperCase();
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
+
 export function resolveAbsoluteImageUrl(rawUrl) {
   const trimmed = String(rawUrl || '').trim();
   if (

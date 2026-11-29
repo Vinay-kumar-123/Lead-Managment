@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout.jsx';
 import DeleteConfirmationModal from '../../components/admin/DeleteConfirmationModal.jsx';
+import Pagination from '../../components/common/Pagination.jsx';
 import adminDeletionService from '../../services/adminDeletionService.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
@@ -28,6 +29,8 @@ const STATUS_TABS = [
   { label: 'Trash / Deleted', value: 'deleted' },
 ];
 
+const ADMIN_SERVICES_PAGE_SIZE = 15;
+
 export default function AdminServicesPage() {
   const { admin } = useAuth();
   const isSuperAdmin = admin?.role === 'SUPER_ADMIN';
@@ -35,8 +38,16 @@ export default function AdminServicesPage() {
 
   const currentStatus = searchParams.get('status') || 'all';
   const providerIdFilter = searchParams.get('providerId') || '';
-  const [search, setSearch] = useState(searchParams.get('search') || '');
+  const urlSearch = searchParams.get('search') || '';
+  const currentPage = Math.max(1, parseInt(searchParams.get('page'), 10) || 1);
+  const [search, setSearch] = useState(urlSearch);
   const [services, setServices] = useState([]);
+  const [pagination, setPagination] = useState({
+    currentPage: 1,
+    limit: ADMIN_SERVICES_PAGE_SIZE,
+    totalRecords: 0,
+    totalPages: 0,
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [feedback, setFeedback] = useState(null);
 
@@ -47,39 +58,94 @@ export default function AdminServicesPage() {
   const [deleteTarget, setDeleteTarget] = useState(null); // { service, mode: 'soft' | 'permanent' }
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const abortControllerRef = useRef(null);
 
   const fetchServices = useCallback(async () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsLoading(true);
     try {
-      const res = await adminDeletionService.getServices({
-        status: currentStatus,
-        providerId: providerIdFilter,
-        search: search.trim(),
-      });
+      const res = await adminDeletionService.getServices(
+        {
+          status: currentStatus,
+          providerId: providerIdFilter,
+          search: urlSearch.trim(),
+          page: currentPage,
+          limit: ADMIN_SERVICES_PAGE_SIZE,
+        },
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted) return;
       if (res?.success && Array.isArray(res.data)) {
+        const meta = res.pagination || {
+          currentPage,
+          limit: ADMIN_SERVICES_PAGE_SIZE,
+          totalRecords: res.data.length,
+          totalPages: res.data.length > 0 ? 1 : 0,
+        };
+        if (meta.totalPages > 0 && currentPage > meta.totalPages) {
+          const next = new URLSearchParams(searchParams);
+          next.set('page', String(meta.totalPages));
+          setSearchParams(next, { replace: true });
+          return;
+        }
+        if (meta.totalPages === 0 && currentPage > 1) {
+          const next = new URLSearchParams(searchParams);
+          next.delete('page');
+          setSearchParams(next, { replace: true });
+          return;
+        }
         setServices(res.data);
+        setPagination(meta);
       } else {
         setServices([]);
       }
     } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
       setFeedback({ type: 'error', message: err.message || 'Failed to load services.' });
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
-  }, [currentStatus, providerIdFilter, search]);
+  }, [currentStatus, providerIdFilter, urlSearch, currentPage, searchParams, setSearchParams]);
 
   useEffect(() => {
+    setSearch(urlSearch);
     fetchServices();
-  }, [currentStatus, providerIdFilter]);
+    return () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, [currentStatus, providerIdFilter, urlSearch, currentPage]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchServices();
+    const next = new URLSearchParams(searchParams);
+    if (search.trim()) {
+      next.set('search', search.trim());
+    } else {
+      next.delete('search');
+    }
+    next.delete('page');
+    setSearchParams(next);
   };
 
   const handleTabChange = (val) => {
     const next = new URLSearchParams(searchParams);
     next.set('status', val);
+    next.delete('page');
+    setSearchParams(next);
+  };
+
+  const handlePageChange = (targetPage) => {
+    const next = new URLSearchParams(searchParams);
+    if (targetPage <= 1) {
+      next.delete('page');
+    } else {
+      next.set('page', String(targetPage));
+    }
     setSearchParams(next);
   };
 
@@ -464,6 +530,21 @@ export default function AdminServicesPage() {
               </tbody>
             </table>
           </div>
+        )}
+
+        {!isLoading && (
+          <Pagination
+            currentPage={currentPage}
+            totalPages={pagination.totalPages}
+            totalRecords={pagination.totalRecords}
+            limit={pagination.limit || ADMIN_SERVICES_PAGE_SIZE}
+            itemLabel="services"
+            onPageChange={handlePageChange}
+            isLoading={isLoading}
+            ariaLabel="Admin Services Pagination"
+            variant="admin"
+            showSinglePageSummary
+          />
         )}
       </div>
 

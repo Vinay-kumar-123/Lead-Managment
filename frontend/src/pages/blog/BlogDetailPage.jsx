@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { useCategories } from '../../hooks/useCategories.js';
 import { usePageSsr } from '../../context/SsrDataContext.jsx';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import Badge from '../../components/common/Badge.jsx';
@@ -11,6 +12,7 @@ import { renderMarkdownContent } from '../../utils/markdown.js';
 import { buildBreadcrumbSchema, resolveAbsoluteImageUrl } from '../../utils/seo.js';
 import {
   Clock,
+  Calendar,
   Share2,
   ArrowRight,
   BookOpen,
@@ -22,9 +24,23 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 
+function matchCanonicalCategory(categories, rawCategoryName) {
+  const clean = String(rawCategoryName || '').trim().toLowerCase();
+  if (!clean || !Array.isArray(categories)) return null;
+  const cleanRoot = clean.replace(/\s+services$/i, '').trim();
+  return (
+    categories.find((cat) => {
+      const catName = String(cat?.name || '').trim().toLowerCase();
+      const catRoot = catName.replace(/\s+services$/i, '').trim();
+      return catName === clean || catRoot === cleanRoot;
+    }) || null
+  );
+}
+
 export default function BlogDetailPage() {
   const { slug } = useParams();
   const normalizedSlug = String(slug || '').toLowerCase();
+  const { categories } = useCategories();
 
   const { page: ssrPage, isMatched: ssrMatched } = usePageSsr(
     'blog_detail',
@@ -52,14 +68,25 @@ export default function BlogDetailPage() {
   const normalizeBrandText = (str) => (str ? String(str).replace(/\bKONNEVIA\b/gi, 'Dealsathi') : str);
 
   // Dynamic meta tags & Article + BreadcrumbList JSON-LD Structured Data
+  const matchedCategory = article ? matchCanonicalCategory(categories, article.category) : null;
   const articleCanonical = article ? `https://dealsathi.in/blog/${article.slug}` : null;
   const resolvedArticleImage = resolveAbsoluteImageUrl(article?.coverImage);
+  const articleHeadline = article ? normalizeBrandText(article.title) : '';
+  const breadcrumbSchemaItems = article
+    ? [
+        { name: 'Blog & Guides', path: '/blog' },
+        ...(matchedCategory
+          ? [{ name: matchedCategory.name, path: `/categories/${matchedCategory.slug}` }]
+          : []),
+        { name: articleHeadline, path: `/blog/${article.slug}` },
+      ]
+    : [];
   const articleJsonLd = article
     ? [
         {
           '@context': 'https://schema.org',
           '@type': 'Article',
-          headline: normalizeBrandText(article.metaTitle || article.title),
+          headline: articleHeadline,
           description: normalizeBrandText(article.metaDescription || article.excerpt),
           image: resolvedArticleImage,
           datePublished: article.publishedAt ? new Date(article.publishedAt).toISOString() : undefined,
@@ -89,10 +116,7 @@ export default function BlogDetailPage() {
           articleSection: article.category,
           keywords: Array.isArray(article.tags) ? article.tags.join(', ') : undefined,
         },
-        buildBreadcrumbSchema([
-          { name: 'Blog & Guides', path: '/blog' },
-          { name: article.title, path: `/blog/${article.slug}` },
-        ]),
+        buildBreadcrumbSchema(breadcrumbSchemaItems),
       ]
     : null;
 
@@ -186,6 +210,7 @@ export default function BlogDetailPage() {
       <div className="min-h-[70vh] flex items-center justify-center py-16 px-4 bg-background">
         <EmptyState
           icon={AlertCircle}
+          headingAs="h1"
           title="Unable to Load Article Right Now"
           description="Our editorial service is taking longer than expected to respond. Please retry or browse the guide archive."
           actionLabel="Browse All Guides"
@@ -210,6 +235,7 @@ export default function BlogDetailPage() {
       <div className="min-h-[70vh] flex items-center justify-center py-16 px-4 bg-background">
         <EmptyState
           icon={FileQuestion}
+          headingAs="h1"
           title="Article Not Found"
           description={`We couldn't locate an editorial article matching "${slug}". It may have been archived or moved.`}
           actionLabel="Browse All Guides"
@@ -226,18 +252,34 @@ export default function BlogDetailPage() {
 
   const renderFormattedContent = (rawText) => renderMarkdownContent(rawText);
 
+  const publishedDateObj = article.publishedAt ? new Date(article.publishedAt) : null;
+  const publishedIso =
+    publishedDateObj && !Number.isNaN(publishedDateObj.getTime())
+      ? publishedDateObj.toISOString()
+      : null;
+  const publishedDisplay = publishedDateObj && !Number.isNaN(publishedDateObj.getTime())
+    ? publishedDateObj.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      })
+    : null;
+
+  const visibleBreadcrumbs = [
+    { label: 'Blog & Guides', href: '/blog' },
+    ...(matchedCategory
+      ? [{ label: matchedCategory.name, href: `/categories/${matchedCategory.slug}` }]
+      : []),
+    { label: articleHeadline },
+  ];
+
   return (
     <div className="bg-background min-h-screen">
       {/* Top Banner & Breadcrumb */}
       <div className="bg-white border-b border-border/80">
         <div className="container-max py-3 px-4 sm:px-6 lg:px-8">
-          <Breadcrumb
-            items={[
-              { label: 'Blog & Guides', href: '/blog' },
-              { label: article.category, href: `/blog?category=${encodeURIComponent(article.category)}` },
-              { label: article.title },
-            ]}
-          />
+          <Breadcrumb items={visibleBreadcrumbs} />
         </div>
       </div>
 
@@ -278,7 +320,13 @@ export default function BlogDetailPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
+                  {publishedIso && publishedDisplay && (
+                    <span className="flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                      <time dateTime={publishedIso}>{publishedDisplay}</time>
+                    </span>
+                  )}
                   <span className="flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-accent" />
                     {article.readingTimeMinutes || 5} min read
@@ -322,8 +370,8 @@ export default function BlogDetailPage() {
 
           {/* Sidebar Column (4 cols) */}
           <aside className="lg:col-span-4 space-y-8">
-            {/* Linked Service Callout Box */}
-            {linkedService && (
+            {/* Linked Service or Canonical Category Callout Box */}
+            {linkedService ? (
               <div className="bg-slate-50 border border-border/80 rounded-2xl p-6 shadow-xs">
                 <span className="text-xs font-bold uppercase tracking-wider text-accent mb-1.5 block">
                   Hire Related Experts
@@ -342,6 +390,14 @@ export default function BlogDetailPage() {
                     <span>View {linkedService.name} Details</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
+                  {matchedCategory && (
+                    <Link
+                      to={`/categories/${matchedCategory.slug}`}
+                      className="block w-full py-2 px-4 text-xs font-semibold text-primary hover:text-accent text-center transition-colors"
+                    >
+                      Explore {matchedCategory.name}
+                    </Link>
+                  )}
                   <Link
                     to={`/get-quote?service=${encodeURIComponent(linkedService.name)}&category=${encodeURIComponent(linkedService.categorySlug)}`}
                     className="btn-primary w-full py-2 px-4 text-xs font-semibold flex items-center justify-center gap-1 text-center shadow-xs"
@@ -350,7 +406,40 @@ export default function BlogDetailPage() {
                   </Link>
                 </div>
               </div>
-            )}
+            ) : matchedCategory ? (
+              <div className="bg-slate-50 border border-border/80 rounded-2xl p-6 shadow-xs">
+                <span className="text-xs font-bold uppercase tracking-wider text-accent mb-1.5 block">
+                  Explore Vertical
+                </span>
+                <h3 className="text-lg font-bold text-primary mb-2">
+                  {matchedCategory.name}
+                </h3>
+                <p className="text-xs text-text-muted leading-relaxed mb-4">
+                  Explore verified service specialists or request a tailored project quote under {matchedCategory.name}.
+                </p>
+                <div className="space-y-2">
+                  <Link
+                    to={`/categories/${matchedCategory.slug}`}
+                    className="btn-secondary w-full py-2 px-4 text-xs font-semibold flex items-center justify-center gap-1 text-center"
+                  >
+                    <span>Explore {matchedCategory.name}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                  <Link
+                    to={`/providers?category=${encodeURIComponent(matchedCategory.slug)}`}
+                    className="block w-full py-2 px-4 text-xs font-semibold text-primary hover:text-accent text-center transition-colors"
+                  >
+                    Browse Verified Providers
+                  </Link>
+                  <Link
+                    to={`/get-quote?category=${encodeURIComponent(matchedCategory.slug)}`}
+                    className="btn-primary w-full py-2 px-4 text-xs font-semibold flex items-center justify-center gap-1 text-center shadow-xs"
+                  >
+                    <span>Request Free Quotes</span>
+                  </Link>
+                </div>
+              </div>
+            ) : null}
 
             {/* Related Articles in same category */}
             {article.relatedArticles && article.relatedArticles.length > 0 && (

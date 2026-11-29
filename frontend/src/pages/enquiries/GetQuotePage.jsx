@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { buildBreadcrumbSchema, buildCanonical } from '../../utils/seo.js';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
@@ -53,7 +54,8 @@ export default function GetQuotePage() {
   usePageMeta({
     title: 'Get a Service Quote — Dealsathi Verified Matching',
     description: 'Submit your service requirements across Home, Events, Business, Digital, or Education on Dealsathi. Verified matching with transparent privacy controls.',
-    canonical: 'https://dealsathi.in/get-quote',
+    canonical: buildCanonical('/get-quote'),
+    jsonLd: buildBreadcrumbSchema([{ name: 'Get a Quote', path: '/get-quote' }]),
   });
 
   // Automatically update category if service is selected from seed data

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { buildBreadcrumbSchema, buildCanonical } from '../../utils/seo.js';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import {
@@ -61,7 +62,8 @@ export default function AboutPage() {
   usePageMeta({
     title: 'About Dealsathi — Pan-India Service Discovery & Quality Facilitation',
     description: 'Learn about Dealsathi’s manual-first marketplace model, structured service categories, and our mission to bring transparency to professional contracting across India.',
-    canonical: 'https://dealsathi.in/about',
+    canonical: buildCanonical('/about'),
+    jsonLd: buildBreadcrumbSchema([{ name: 'About Us', path: '/about' }]),
   });
 
   return (

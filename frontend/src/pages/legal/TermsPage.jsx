@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { usePageMeta } from '../../hooks/usePageMeta.js';
+import { buildBreadcrumbSchema, buildCanonical } from '../../utils/seo.js';
 import Breadcrumb from '../../components/common/Breadcrumb.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import {
@@ -16,7 +17,8 @@ export default function TermsPage() {
   usePageMeta({
     title: 'Terms & Conditions — Dealsathi Marketplace Agreement',
     description: 'Read the Terms & Conditions governing use of the Dealsathi marketplace, facilitator role, provider standards, and commercial limitations.',
-    canonical: 'https://dealsathi.in/terms',
+    canonical: buildCanonical('/terms'),
+    jsonLd: buildBreadcrumbSchema([{ name: 'Terms & Conditions', path: '/terms' }]),
   });
 
   return (

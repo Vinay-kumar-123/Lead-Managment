@@ -1,7 +1,7 @@
 import api from './api.js';
 
 export const blogService = {
-  async getBlogs({ page = 1, limit = 9, category = '', search = '', signal } = {}) {
+  async getBlogs({ page = 1, limit = 10, category = '', search = '', signal } = {}) {
     const params = new URLSearchParams({ page, limit });
     if (category) params.append('category', category);
     if (search) params.append('search', search);

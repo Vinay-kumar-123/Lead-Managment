@@ -2342,6 +2342,117 @@ async function run() {
 
       return true;
     });
+
+    await assertTest('Phase 3: Uppercase SSR path canonicalization, /blog?page=1 301, Article headline/date/links, 404 H1, and robots.txt rules', async () => {
+      // 1. Uppercase & mixed path prefix 301 canonicalization across all SSR list & detail routes + interactive search
+      const caseRedirects = [
+        ['/BLOG', '/blog'],
+        ['/BLOG/?page=2', '/blog?page=2'],
+        ['/blog?page=1', '/blog'],
+        ['/blog?page=1&utm_source=audit', '/blog?utm_source=audit'],
+        ['/Blog/residential-interior-planning-1', '/blog/residential-interior-planning-1'],
+        ['/Categories', '/categories'],
+        ['/Categories/home-construction', '/categories/home-construction'],
+        ['/Services', '/services'],
+        ['/Services/interior-design', '/services/interior-design'],
+        ['/Providers', '/providers'],
+        ['/Providers?city=Bengaluru', '/providers?city=Bengaluru'],
+        ['/Providers?search=Vastu', '/providers?search=Vastu'],
+        ['/providers/?search=Vastu', '/providers?search=Vastu'],
+        ['/Providers/studio-vastu-architects', '/providers/studio-vastu-architects'],
+      ];
+      for (const [rawPath, expectedLoc] of caseRedirects) {
+        const res = await makeRequest(baseUrl, rawPath);
+        if (res.status !== 301 || res.headers.location !== expectedLoc) {
+          return `${rawPath}: expected 301 -> "${expectedLoc}", got ${res.status} -> "${res.headers.location}"`;
+        }
+        const followRes = await makeRequest(baseUrl, res.headers.location);
+        if (followRes.status !== 200) {
+          return `Follow-up to "${res.headers.location}" from "${rawPath}" failed with ${followRes.status}`;
+        }
+      }
+
+      // 2. Article JSON-LD headline uses article.title (not suffixed metaTitle), visible <time>, canonical category breadcrumb & sidebar fallback CTA
+      const b1 = await makeRequest(baseUrl, '/blog/residential-interior-planning-1');
+      if (b1.status !== 200) return `Expected 200 for b1, got ${b1.status}`;
+      const b1Lds = extractJsonLdArray(b1.body);
+      const articleLd = b1Lds.find((x) => x['@type'] === 'Article');
+      const bcLd = b1Lds.find((x) => x['@type'] === 'BreadcrumbList');
+      if (!articleLd || articleLd.headline !== 'Residential Interior Planning Part 1') {
+        return `Expected Article.headline="Residential Interior Planning Part 1", got ${articleLd?.headline}`;
+      }
+      if (!bcLd?.itemListElement?.some((it) => it.item === 'https://dealsathi.in/categories/home-construction')) {
+        return `Expected canonical category breadcrumb item in BlogDetailPage BreadcrumbList: ${JSON.stringify(bcLd)}`;
+      }
+      const b1HeadAndBody = b1.body.split('<script id="__DEALSATHI_SSR_DATA__"')[0];
+      if (!/<time\b[^>]*datetime=/i.test(b1HeadAndBody)) {
+        return 'Missing visible <time dateTime=...> publication date on BlogDetailPage SSR HTML';
+      }
+      if (b1HeadAndBody.includes('/blog?category=')) {
+        return 'BlogDetailPage still emits noindex /blog?category= breadcrumb link';
+      }
+
+      // Article without relatedServiceSlug falls back cleanly to canonical category & providers CTA
+      blogsStore.push({
+        _id: oid(189),
+        title: 'Digital Advisory Guide Without Curated Service',
+        slug: 'digital-advisory-no-related-service',
+        excerpt: 'Guideline for hiring digital agencies.',
+        content: '## Scope\n\nCheck agency credentials.',
+        category: 'Digital & Professional Services',
+        tags: ['Advisory'],
+        status: 'published',
+        isDeleted: false,
+        isDevSample: false,
+        relatedServiceSlug: '',
+        publishedAt: new Date(Date.UTC(2026, 2, 10)),
+        updatedAt: new Date(Date.UTC(2026, 2, 10)),
+        author: { name: 'Editorial Desk', role: 'Lead' },
+      });
+      try {
+        const bNoSvc = await makeRequest(baseUrl, '/blog/digital-advisory-no-related-service');
+        if (bNoSvc.status !== 200) return `Expected 200 for bNoSvc, got ${bNoSvc.status}`;
+        const bNoSvcHtml = bNoSvc.body.split('<script id="__DEALSATHI_SSR_DATA__"')[0];
+        if (
+          !bNoSvcHtml.includes('href="/categories/digital-professional"') ||
+          !bNoSvcHtml.includes('href="/providers?category=digital-professional"')
+        ) {
+          return 'Missing canonical category/providers fallback CTA links on BlogDetailPage without relatedServiceSlug';
+        }
+      } finally {
+        blogsStore.pop();
+      }
+
+      // 3. Entity 404 pages render semantic <h1>
+      for (const badEntity of [
+        '/blog/missing-post-h1-check',
+        '/providers/missing-prov-h1-check',
+        '/categories/missing-cat-h1-check',
+        '/services/missing-svc-h1-check',
+      ]) {
+        const res = await makeRequest(baseUrl, badEntity);
+        const h1Count = (res.body.match(/<h1\b[^>]*>/gi) || []).length;
+        if (res.status !== 404 || h1Count !== 1) {
+          return `${badEntity}: expected status=404 and h1Count=1, got status=${res.status}, h1Count=${h1Count}`;
+        }
+      }
+
+      // 4. robots.txt blocks private portals without accidentally blocking /providers
+      const robotsTxt = fs.readFileSync(
+        path.resolve(__dirname, '../frontend/public/robots.txt'),
+        'utf8'
+      );
+      if (
+        !robotsTxt.includes('Disallow: /provider/') ||
+        !robotsTxt.includes('Disallow: /render/') ||
+        !robotsTxt.includes('Disallow: /seo-probe') ||
+        /^Disallow:\s*\/provider\s*$/im.test(robotsTxt)
+      ) {
+        return `Unexpected robots.txt directives:\n${robotsTxt}`;
+      }
+
+      return true;
+    });
   } finally {
     _resetShellCacheForTest();
     if (origReadyStateDesc) {

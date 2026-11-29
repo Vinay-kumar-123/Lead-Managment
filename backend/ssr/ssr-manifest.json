@@ -1,10 +1,10 @@
 {
-  "buildId": "898d5b3283d4946e",
+  "buildId": "ed4094ba738fc6a6",
   "algorithm": "sha256-16",
-  "sourceInputCount": 96,
+  "sourceInputCount": 97,
   "sourceCounts": {
     "root": 8,
-    "src": 80,
+    "src": 81,
     "public": 7,
     "virtual": 1
   },
@@ -21,13 +21,13 @@
     "vite": "6.4.6"
   },
   "ssrEntry": "backend/ssr/entry-ssr.cjs",
-  "ssrBundleBytes": 3036337,
+  "ssrBundleBytes": 3067327,
   "clientAssets": {
     "scripts": [
-      "/assets/index-CnRH3MbR.js"
+      "/assets/index-BVUBu-yz.js"
     ],
     "stylesheets": [
-      "/assets/index-BvKjL_Vr.css"
+      "/assets/index-D4zXTcqh.css"
     ]
   },
   "routes": [

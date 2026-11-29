@@ -3,7 +3,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright';
-import { PRERENDER_ROUTES } from './prerender.mjs';
+import { PRERENDER_ROUTES, REMOVED_SSR_PRERENDER_ROUTES } from './prerender.mjs';
 import { validateDistSeoFiles, validateNeutralSpaHtml } from './spa-fallback.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -173,6 +173,45 @@ async function setupBrowserMocks(page) {
         body: JSON.stringify({ success: true, data: ['Home & Construction'] }),
       });
     }
+    if (url.includes('/categories')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: {
+            categories: [
+              {
+                id: 'home-construction',
+                slug: 'home-construction',
+                name: 'Home & Construction',
+                description: 'Home improvement and construction specialists.',
+                subcategories: [
+                  { id: 'interior-design', slug: 'interior-design', name: 'Interior Design', isActive: true },
+                ],
+              },
+              {
+                id: 'business-property',
+                slug: 'business-property',
+                name: 'Business & Property',
+                description: 'Business and commercial property services.',
+                subcategories: [],
+              },
+              {
+                id: 'digital-professional',
+                slug: 'digital-professional',
+                name: 'Digital & Professional Services',
+                description: 'Web development and professional services.',
+                subcategories: [
+                  { id: 'website-development', slug: 'website-development', name: 'Website Development', isActive: true },
+                ],
+              },
+            ],
+            total: 3,
+          },
+        }),
+      });
+    }
     if (url.includes('/providers/verified-studio-mumbai')) {
       return route.fulfill({
         status: 200,
@@ -247,6 +286,12 @@ async function runTests() {
   if (leftoverCacheDirs.length > 0) {
     failures.push(`Leftover SSR cache temp directories found: ${leftoverCacheDirs.join(', ')}`);
   }
+  for (const removedRoute of REMOVED_SSR_PRERENDER_ROUTES) {
+    const removedHtmlPath = path.join(DIST_DIR, removedRoute.replace(/^\//, ''), 'index.html');
+    if (fs.existsSync(removedHtmlPath)) {
+      failures.push(`Redundant Phase 2 SSR prerender artifact still exists in dist/: ${removedHtmlPath}`);
+    }
+  }
   for (const requiredAsset of ['dealsathi-logo.png', 'dealsathi-logo-original.jpg', 'favicon.png', 'robots.txt']) {
     if (!fs.existsSync(path.join(DIST_DIR, requiredAsset))) {
       failures.push(`Required public asset missing in dist/: ${requiredAsset}`);
@@ -257,7 +302,7 @@ async function runTests() {
   const browser = await chromium.launch();
 
   try {
-    // 1. All 19 canonical static URLs (raw HTML + Chromium hydration)
+    // 1. All 7 retained static marketing URLs (raw HTML + Chromium hydration)
     for (const routePath of PRERENDER_ROUTES) {
       const expectedCanonical = expectedCanonicalFor(routePath);
       const res = await fetch(`${BASE_URL}${routePath}`, { headers: { 'User-Agent': CHROME_UA } });
@@ -379,14 +424,15 @@ async function runTests() {
         }
       }
 
-      const expectsJsonLd =
-        routePath === '/' ||
-        routePath.startsWith('/categories') ||
-        routePath.startsWith('/services/') ||
-        routePath === '/providers' ||
-        routePath === '/blog';
+      const expectsJsonLd = true;
       if (expectsJsonLd && dom.jsonLdCount < 1) {
-        failures.push(`${routePath}: expected JSON-LD in DOM, found ${dom.jsonLdCount}`);
+        failures.push(`${routePath}: expected BreadcrumbList/Organization JSON-LD in DOM, found ${dom.jsonLdCount}`);
+      }
+      if (routePath === '/become-a-partner') {
+        const homeCrumbCount = await page.locator('nav[aria-label="Breadcrumb"] ol li').count();
+        if (homeCrumbCount !== 2) {
+          failures.push(`/become-a-partner: expected 2 breadcrumb items (Home > Become a Partner), found ${homeCrumbCount}`);
+        }
       }
 
       console.log(`OK static ${routePath} | title="${dom.title}" | jsonLd=${dom.jsonLdCount}`);
@@ -437,11 +483,8 @@ async function runTests() {
 
       for (const art of [
         { path: '/index.html', expectedRawCanon: 'https://dealsathi.in/' },
-        { path: '/categories/index.html', expectedRawCanon: 'https://dealsathi.in/categories' },
-        {
-          path: '/categories/digital-professional/index.html',
-          expectedRawCanon: 'https://dealsathi.in/categories/digital-professional',
-        },
+        { path: '/about/index.html', expectedRawCanon: 'https://dealsathi.in/about' },
+        { path: '/get-quote/index.html', expectedRawCanon: 'https://dealsathi.in/get-quote' },
       ]) {
         const res = await fetch(`${BASE_URL}${art.path}`);
         const html = await res.text();
@@ -461,7 +504,16 @@ async function runTests() {
       console.log('OK direct HTML artifact URLs');
     }
 
-    // 4. Dynamic blog & provider routes (served via _spa.html, ZERO homepage canonical leakage in raw HTML!)
+    // 4. All 13 removed SSR prerender routes + trailing-slash variants & dynamic routes now fall through cleanly to neutral _spa.html in static CDN mode
+    for (const ssrPath of [
+      ...REMOVED_SSR_PRERENDER_ROUTES,
+      ...REMOVED_SSR_PRERENDER_ROUTES.map((r) => `${r}/`),
+    ]) {
+      const rawHtml = await (await fetch(`${BASE_URL}${ssrPath}`)).text();
+      validateNeutralSpaHtml(rawHtml, `raw static fallback ${ssrPath}`, DIST_DIR);
+    }
+    console.log(`OK all ${REMOVED_SSR_PRERENDER_ROUTES.length} pruned SSR routes (and trailing-slash variants) no longer collide in dist/`);
+
     for (const dynCase of [
       {
         path: '/blog/how-to-choose-interior-designer',
@@ -472,6 +524,16 @@ async function runTests() {
         path: '/providers/verified-studio-mumbai',
         expectedCanon: 'https://dealsathi.in/providers/verified-studio-mumbai',
         expectedTitlePart: 'Verified Studio Mumbai',
+      },
+      {
+        path: '/services/interior-design',
+        expectedCanon: 'https://dealsathi.in/services/interior-design',
+        expectedTitlePart: 'Interior Design Services in India',
+      },
+      {
+        path: '/categories/digital-professional',
+        expectedCanon: 'https://dealsathi.in/categories/digital-professional',
+        expectedTitlePart: 'Digital & Professional Services',
       },
     ]) {
       const rawHtml = await (await fetch(`${BASE_URL}${dynCase.path}`)).text();
@@ -492,6 +554,15 @@ async function runTests() {
         failures.push(`dynamic ${dynCase.path}: canonCount=${canonCount} canon=${canon} title=${title} robotsCount=${robotsCount}`);
       }
       if (issues.length > 0) failures.push(`dynamic ${dynCase.path}: issues=${issues.join(' | ')}`);
+      if (dynCase.path === '/services/interior-design') {
+        const svcLinks = await page.locator('main a[href]').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+        if (svcLinks.some((h) => String(h).startsWith('/providers?search='))) {
+          failures.push('/services/interior-design: found noindex /providers?search= link');
+        }
+        if (!svcLinks.includes('/providers?category=home-construction&subcategory=interior-design')) {
+          failures.push('/services/interior-design: missing canonical subcategory providers link');
+        }
+      }
       await context.close();
       console.log(`OK dynamic CSR ${dynCase.path} -> ${canon}`);
     }
@@ -533,18 +604,23 @@ async function runTests() {
 
     // 6. Query parameters & query-dependent hydration behavior
     for (const qCase of [
-      { path: '/?utm_source=audit', expectedCanon: 'https://dealsathi.in/' },
-      { path: '/providers?search=architect', expectedCanon: 'https://dealsathi.in/providers' },
+      { path: '/?utm_source=audit', expectedRawCanon: 'https://dealsathi.in/', expectedCanon: 'https://dealsathi.in/' },
+      { path: '/providers?search=architect', expectedRawCanon: null, expectedCanon: 'https://dealsathi.in/providers' },
       {
         path: '/get-quote?service=Interior%20Design&category=home-construction',
+        expectedRawCanon: 'https://dealsathi.in/get-quote',
         expectedCanon: 'https://dealsathi.in/get-quote',
       },
-      { path: '/blog?category=Home%20%26%20Construction', expectedCanon: 'https://dealsathi.in/blog' },
+      { path: '/blog?category=Home%20%26%20Construction', expectedRawCanon: null, expectedCanon: 'https://dealsathi.in/blog' },
     ]) {
       const rawHtml = await (await fetch(`${BASE_URL}${qCase.path}`)).text();
-      const rawCanon = rawHtml.match(/<link\s+rel=["']canonical["']\s+href=["']([^"']+)["']/i)?.[1];
-      if (rawCanon !== qCase.expectedCanon) {
-        failures.push(`query ${qCase.path}: rawCanon=${rawCanon} expected=${qCase.expectedCanon}`);
+      if (qCase.expectedRawCanon) {
+        const rawCanon = rawHtml.match(/<link\s+rel=["']canonical["']\s+href=["']([^"']+)["']/i)?.[1];
+        if (rawCanon !== qCase.expectedRawCanon) {
+          failures.push(`query ${qCase.path}: rawCanon=${rawCanon} expected=${qCase.expectedRawCanon}`);
+        }
+      } else {
+        validateNeutralSpaHtml(rawHtml, `query static fallback ${qCase.path}`, DIST_DIR);
       }
 
       const context = await browser.newContext();
